@@ -13,6 +13,8 @@ public interface DocumentChunkStore {
 
     List<DocumentChunk> findByDocumentId(UUID documentId);
 
+    void deleteAllById(List<UUID> ids);
+
     List<DocumentChunk> findByTenantIdAndKnowledgeBaseId(String tenantId, UUID knowledgeBaseId);
 
     List<DocumentChunkCandidate> findNearestEmbedded(

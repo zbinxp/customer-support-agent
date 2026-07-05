@@ -74,6 +74,15 @@ public class JdbcDocumentChunkStore implements DocumentChunkStore {
     }
 
     @Override
+    public void deleteAllById(List<UUID> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return;
+        }
+        String placeholders = ids.stream().map(id -> "?").collect(java.util.stream.Collectors.joining(","));
+        jdbcTemplate.update("DELETE FROM document_chunk WHERE id IN (" + placeholders + ")", ids.toArray());
+    }
+
+    @Override
     public List<DocumentChunk> findByDocumentId(UUID documentId) {
         return jdbcTemplate.query("""
                         SELECT id, knowledge_base_id, document_id, tenant_id, chunk_index, section_title,
