@@ -185,6 +185,62 @@ public class KnowledgeBaseService {
         chunkStore.deleteAllById(chunkIds);
     }
 
+    public DocumentImportResult replaceDocumentChunks(
+            UUID knowledgeBaseId,
+            UUID documentId,
+            String tenantId,
+            DocumentSourceType sourceType,
+            String sourceUri,
+            String content,
+            int chunkSize,
+            int overlap,
+            Map<String, Object> documentMetadata
+    ) {
+        List<DocumentChunker.ChunkDraft> drafts = documentChunker.chunk(content, chunkSize, overlap);
+        List<DocumentChunk> chunks = new java.util.ArrayList<>();
+        Instant now = Instant.now();
+        for (int i = 0; i < drafts.size(); i++) {
+            DocumentChunker.ChunkDraft draft = drafts.get(i);
+            chunks.add(new DocumentChunk(
+                    UUID.randomUUID(),
+                    knowledgeBaseId,
+                    documentId,
+                    tenantId,
+                    i,
+                    draft.sectionTitle(),
+                    draft.content(),
+                    draft.tokenCount(),
+                    null,
+                    ChunkEmbeddingStatus.PENDING,
+                    List.of(),
+                    0,
+                    Map.of(
+                            "sourceType", sourceType.name(),
+                            "sourceUri", sourceUri == null ? "" : sourceUri
+                    ),
+                    now
+            ));
+        }
+        chunkStore.saveAll(chunks);
+
+        KnowledgeDocument existing = documentStore.findById(documentId)
+                .orElseThrow(() -> new IllegalArgumentException("Document not found: " + documentId));
+        KnowledgeDocument updated = new KnowledgeDocument(
+                existing.id(),
+                existing.knowledgeBaseId(),
+                existing.tenantId(),
+                existing.title(),
+                existing.sourceType(),
+                existing.sourceUri(),
+                DocumentStatus.CHUNKED,
+                documentMetadata,
+                existing.createdAt(),
+                Instant.now()
+        );
+        documentStore.save(updated);
+        return new DocumentImportResult(updated, chunks);
+    }
+
     public EmbeddingJobResult embedDocumentChunks(UUID documentId) {
         KnowledgeDocument document = documentStore.findById(documentId)
                 .orElseThrow(() -> new IllegalArgumentException("Document not found: " + documentId));
