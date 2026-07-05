@@ -111,6 +111,24 @@ public class JdbcDocumentIngestionStore implements DocumentIngestionStore {
         );
     }
 
+    @Override
+    public List<DocumentIngestion> findReadyByDocumentId(UUID documentId) {
+        return jdbcTemplate.query("""
+                        SELECT id, tenant_id, knowledge_base_id, document_id, original_file_name,
+                               content_type, file_size, sha256, storage_path, source_type, status,
+                               current_stage, error_message, error_stage, chunk_count,
+                               embedded_chunk_count, metadata_json::text AS metadata_json,
+                               created_at, updated_at, completed_at
+                        FROM document_ingestion
+                        WHERE document_id = ?
+                          AND status = 'READY'
+                        ORDER BY created_at DESC
+                        """,
+                (rs, rowNum) -> row(rs),
+                documentId
+        );
+    }
+
     private DocumentIngestion row(ResultSet rs) throws java.sql.SQLException {
         String errorStage = rs.getString("error_stage");
         return new DocumentIngestion(

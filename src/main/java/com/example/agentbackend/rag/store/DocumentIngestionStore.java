@@ -13,4 +13,6 @@ public interface DocumentIngestionStore {
     Optional<DocumentIngestion> findById(UUID id);
 
     List<DocumentIngestion> findByKnowledgeBaseId(UUID knowledgeBaseId);
+
+    List<DocumentIngestion> findReadyByDocumentId(UUID documentId);
 }
