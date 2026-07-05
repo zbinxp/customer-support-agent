@@ -8,6 +8,8 @@
 
 **Tech Stack:** Spring Boot 3 / Java 21, PostgreSQL pgvector, React 19 / TypeScript, TanStack Query
 
+**Spec deviation note:** Spec lists `deleteByDocumentId()` on `DocumentChunkStore` — plan uses `deleteAllById()` instead (required for "create-then-delete" safety: old chunks must be deleted by their captured IDs, not by documentId, to avoid wiping newly created chunks).
+
 ---
 
 ### Task 1: Add `deleteAllById()` to `DocumentChunkStore`
@@ -48,7 +50,37 @@ git commit -m "feat: add deleteAllById to DocumentChunkStore"
 
 ---
 
-### Task 2: Add `findByDocumentId()` to `DocumentIngestionStore`
+### Task 1.5: Add `delete()` to `DocumentFileStorage`
+
+**Files:**
+- Modify: `src/main/java/com/example/agentbackend/rag/service/DocumentFileStorage.java`
+
+- [ ] **Step 1: Add delete method**
+
+Add to `DocumentFileStorage`, after `store()`:
+
+```java
+public void delete(StoredDocumentFile storedFile) {
+    if (storedFile == null) {
+        return;
+    }
+    try {
+        java.nio.file.Files.deleteIfExists(storedFile.path());
+    } catch (java.io.IOException exception) {
+        throw new IllegalArgumentException(
+                "Unable to delete stored file: " + exception.getMessage(), exception);
+    }
+}
+```
+
+- [ ] **Step 2: Commit**
+
+```bash
+git add src/main/java/com/example/agentbackend/rag/service/DocumentFileStorage.java
+git commit -m "feat: add delete method to DocumentFileStorage"
+```
+
+---
 
 **Files:**
 - Modify: `src/main/java/com/example/agentbackend/rag/store/DocumentIngestionStore.java`
@@ -312,12 +344,12 @@ public DocumentIngestionResult reuploadAndIngest(
         return new DocumentIngestionResult(ready, imported.document(), imported.chunks());
 
     } catch (RuntimeException exception) {
-        // Clean up new file on failure to avoid orphan files on disk
+        // Clean up new file on failure (uses DocumentFileStorage for abstraction)
         if (storedFile != null) {
             try {
-                java.nio.file.Files.deleteIfExists(storedFile.path());
-            } catch (java.io.IOException ignored) {
-                // non-critical
+                fileStorage.delete(storedFile);
+            } catch (RuntimeException ignored) {
+                // non-critical: best-effort cleanup
             }
         }
         DocumentIngestion failed = failedIngestion(
