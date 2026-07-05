@@ -67,6 +67,18 @@ public class DocumentFileStorage {
         }
     }
 
+    public void delete(StoredDocumentFile storedFile) {
+        if (storedFile == null) {
+            return;
+        }
+        try {
+            java.nio.file.Files.deleteIfExists(storedFile.path());
+        } catch (java.io.IOException exception) {
+            throw new IllegalArgumentException(
+                    "Unable to delete stored file: " + exception.getMessage(), exception);
+        }
+    }
+
     private String safePathSegment(String value) {
         if (value == null || value.isBlank()) {
             return "unknown";
