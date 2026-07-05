@@ -73,6 +73,7 @@ public List<DocumentIngestion> findByDocumentId(UUID documentId) {
                            created_at, updated_at, completed_at
                     FROM document_ingestion
                     WHERE document_id = ?
+                      AND status = 'READY'
                     ORDER BY created_at DESC
                     """,
             (rs, rowNum) -> row(rs),
@@ -118,8 +119,8 @@ git commit -m "feat: add deleteDocumentChunks to KnowledgeBaseService"
 
 This method:
 1. Chunks new content under the **existing** document ID
-2. Saves new chunks (does NOT delete old chunks — that happens later in `reuploadAndIngest()` after embedding)
-3. Updates document status and metadata
+2. Saves new chunks (does NOT delete old chunks — that happens later after embedding in `reuploadAndIngest()`)
+3. Updates document status to CHUNKED and replaces document metadata
 
 **Note:** Old chunks are NOT deleted here to preserve the spec's "create-first-then-delete" guarantee. If this method fails, old data remains intact.
 
@@ -170,8 +171,7 @@ public DocumentImportResult replaceDocumentChunks(
     }
     chunkStore.saveAll(chunks);
 
-    // Update document status to CHUNKED, preserving old metadata for now
-    // (metadata will be replaced in reuploadAndIngest after embedding)
+    // Update document metadata and status
     KnowledgeDocument existing = documentStore.findById(documentId)
             .orElseThrow(() -> new IllegalArgumentException("Document not found: " + documentId));
     KnowledgeDocument updated = new KnowledgeDocument(
@@ -182,7 +182,7 @@ public DocumentImportResult replaceDocumentChunks(
             existing.sourceType(),
             existing.sourceUri(),
             DocumentStatus.CHUNKED,
-            existing.metadata(),
+            documentMetadata,  // receives user metadata + ingestion info
             existing.createdAt(),
             Instant.now()
     );
@@ -195,7 +195,7 @@ public DocumentImportResult replaceDocumentChunks(
 
 ```bash
 git add src/main/java/com/example/agentbackend/rag/service/KnowledgeBaseService.java
-git commit -m "feat: add rechunkExistingDocument to KnowledgeBaseService"
+git commit -m "feat: add replaceDocumentChunks to KnowledgeBaseService"
 ```
 
 ---
