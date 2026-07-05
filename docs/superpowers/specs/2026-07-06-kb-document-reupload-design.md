@@ -36,6 +36,13 @@ Content-Type: multipart/form-data
 }
 ```
 
+#### 请求参数 — `metadataJson` 语义
+
+| 参数 | 行为 |
+|------|------|
+| `metadataJson` 提供 | **替换** `knowledge_document` 的 `metadata` 为传入的 JSON 对象（不合并）。同时写入新 `document_ingestion` 记录的 metadata |
+| `metadataJson` 省略/null | 保持 `knowledge_document` 原有 metadata 不变。新 `document_ingestion` 的 metadata 为 `{}` |
+
 #### 异常
 
 | HTTP 状态 | 场景 |
@@ -54,14 +61,13 @@ Content-Type: multipart/form-data
 5. 提取文本（若失败 → 删除新文件，更新 ingestion 为 `FAILED`，返回错误）
 6. 分块并保存新 chunks 到 DB。更新 ingestion 状态（若失败 → 删除新文件，更新 ingestion 为 `FAILED`。此时旧 chunks 和旧文件仍完整保留）
 7. 若 `autoEmbed=true`，为新 chunks 生成向量。更新 ingestion 状态（若失败 → chunks 保持 `PENDING` 状态，用户可通过现有"Embed Chunks"功能补做。不会破坏已有数据）
-8. **此时新数据全部就绪，开始清理旧数据：** 删除旧文件存储 → 删除旧 chunks（`DELETE FROM document_chunk WHERE document_id = ?`）
-9. 更新 `knowledge_document` 的 `updated_at` 时间戳
-10. 标记 ingestion 为 `READY`
-11. 返回 `DocumentIngestionResult`（包含新 ingestion 记录、文档信息和 chunks）
+8. **此时新数据全部就绪，开始清理旧数据：** 调用 `DocumentFileStorage.delete(storedFile)` 删除旧文件 → 调用 `chunkStore.deleteByDocumentId(documentId)` 删除旧 chunks
+9. 若 `metadataJson` 提供了值，更新 `knowledge_document` 的 `metadata` 字段
+10. 更新 `knowledge_document` 的 `updated_at` 时间戳
+11. 标记新 ingestion 为 `READY`
+12. 返回 `DocumentIngestionResult`（包含新 ingestion 记录、文档信息和 chunks）
 
-**总结：** 步骤 4-7 失败 → 原文档完全不受影响。步骤 8 开始清理旧数据时，新数据已就绪，服务不会出现无数据状态。
-
-**总结：** 步骤 3-6 失败 → 原文档完全不受影响。步骤 7 开始清理旧数据时，新数据已就绪，服务不会出现无数据状态。
+**总结：** 步骤 4-7 失败 → 原文档完全不受影响（旧 data 仍在原位置）。步骤 8 开始清理旧数据时，新数据已全部就绪，服务不会出现无数据状态。步骤 8 之后的失败（更新时间戳/标记 READY）不影响数据完整性。
 
 ### 数据模型说明
 
