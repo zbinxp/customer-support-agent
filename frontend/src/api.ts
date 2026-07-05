@@ -166,6 +166,33 @@ export async function uploadKnowledgeDocument(
   return response.data;
 }
 
+export async function reuploadKnowledgeDocument(
+  knowledgeBaseId: string,
+  documentId: string,
+  input: {
+    tenantId: string;
+    file: File;
+    chunkSize?: number;
+    overlap?: number;
+    metadataJson?: string;
+    autoEmbed?: boolean;
+  }
+): Promise<DocumentIngestionResult> {
+  const formData = new FormData();
+  formData.append('tenantId', input.tenantId);
+  formData.append('file', input.file);
+  if (input.chunkSize !== undefined) formData.append('chunkSize', String(input.chunkSize));
+  if (input.overlap !== undefined) formData.append('overlap', String(input.overlap));
+  if (input.metadataJson?.trim()) formData.append('metadataJson', input.metadataJson);
+  formData.append('autoEmbed', String(input.autoEmbed ?? true));
+
+  const response = await http.post<DocumentIngestionResult>(
+    `/api/knowledge-bases/${knowledgeBaseId}/documents/${documentId}/reupload`,
+    formData
+  );
+  return response.data;
+}
+
 export async function listKnowledgeDocuments(knowledgeBaseId: string): Promise<KnowledgeDocument[]> {
   const response = await http.get<KnowledgeDocument[]>(`/api/knowledge-bases/${knowledgeBaseId}/documents`);
   return response.data;
