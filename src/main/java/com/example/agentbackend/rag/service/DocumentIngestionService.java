@@ -3,7 +3,9 @@ package com.example.agentbackend.rag.service;
 import com.example.agentbackend.rag.domain.DocumentIngestion;
 import com.example.agentbackend.rag.domain.DocumentIngestionStage;
 import com.example.agentbackend.rag.domain.DocumentIngestionStatus;
+import com.example.agentbackend.rag.domain.DocumentChunk;
 import com.example.agentbackend.rag.domain.DocumentSourceType;
+import com.example.agentbackend.rag.domain.KnowledgeDocument;
 import com.example.agentbackend.rag.store.DocumentIngestionStore;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -195,6 +197,143 @@ public class DocumentIngestionService {
         }
     }
 
+    public DocumentIngestionResult reuploadAndIngest(
+            UUID knowledgeBaseId,
+            UUID documentId,
+            String tenantId,
+            MultipartFile file,
+            int chunkSize,
+            int overlap,
+            boolean autoEmbed,
+            Map<String, Object> metadata
+    ) {
+        // Validate document exists and belongs to this KB
+        KnowledgeDocument existingDocument = knowledgeBaseService.listDocuments(knowledgeBaseId).stream()
+                .filter(doc -> doc.id().equals(documentId))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Document not found: " + documentId));
+
+        // Capture old chunk IDs and storage path BEFORE anything changes
+        List<UUID> oldChunkIds = knowledgeBaseService.listChunks(documentId).stream()
+                .map(DocumentChunk::id)
+                .toList();
+        List<DocumentIngestion> oldIngestions = ingestionStore.findReadyByDocumentId(documentId);
+        String oldStoragePath = oldIngestions.stream()
+                .filter(ingestion -> !ingestion.storagePath().isBlank())
+                .findFirst()
+                .map(DocumentIngestion::storagePath)
+                .orElse("");
+
+        // Create new ingestion record
+        UUID ingestionId = UUID.randomUUID();
+        Instant now = Instant.now();
+        DocumentIngestion ingestion = newIngestion(
+                ingestionId, tenantId, knowledgeBaseId, documentId,
+                file == null ? "document" : file.getOriginalFilename(),
+                file == null ? null : file.getContentType(),
+                file == null ? 0 : file.getSize(), "", "",
+                DocumentSourceType.TEXT,
+                DocumentIngestionStatus.UPLOADING, DocumentIngestionStage.UPLOAD,
+                null, null, 0, 0,
+                metadata == null ? Map.of() : Map.copyOf(metadata),
+                now, now, null
+        );
+        ingestionStore.save(ingestion);
+
+        StoredDocumentFile storedFile = null;
+        try {
+            // Store file
+            storedFile = fileStorage.store(tenantId, knowledgeBaseId, ingestionId, file);
+            ingestion = newIngestion(
+                ingestion.id(), tenantId, knowledgeBaseId, documentId,
+                storedFile.originalFileName(), storedFile.contentType(),
+                storedFile.fileSize(), storedFile.sha256(),
+                storedFile.path().toString(),
+                sourceTypeFromName(storedFile.originalFileName()),
+                DocumentIngestionStatus.UPLOADED, DocumentIngestionStage.UPLOAD,
+                null, null, 0, 0,
+                ingestion.metadata(), ingestion.createdAt(), Instant.now(), null
+            );
+            ingestionStore.save(ingestion);
+
+            // Extract text
+            if (!textExtractionService.supports(storedFile)) {
+                throw new IllegalArgumentException("Unsupported file type. Supported: pdf, docx, md, txt.");
+            }
+            ingestion = updateState(ingestion, DocumentIngestionStatus.PARSING, DocumentIngestionStage.PARSE, null, null);
+            ExtractedDocumentText extracted = textExtractionService.extract(storedFile);
+            String content = extracted.text() == null ? "" : extracted.text().trim();
+            if (content.isBlank()) {
+                throw new IllegalArgumentException("No extractable text found in uploaded document");
+            }
+
+            // Save new chunks (old chunks + old file still intact — spec safety)
+            ingestion = updateState(ingestion, DocumentIngestionStatus.CHUNKING, DocumentIngestionStage.CHUNK, null, null);
+            Map<String, Object> effectiveMetadata = (metadata != null && !metadata.isEmpty())
+                    ? metadata
+                    : existingDocument.metadata();
+            Map<String, Object> chunkMetadata = documentMetadata(effectiveMetadata, ingestion.id(), storedFile, content);
+            DocumentImportResult imported = knowledgeBaseService.replaceDocumentChunks(
+                    knowledgeBaseId, documentId, tenantId,
+                    extracted.sourceType(), storedFile.storageUri(),
+                    content, chunkSize, overlap, chunkMetadata
+            );
+
+            ingestion = newIngestion(
+                ingestion.id(), ingestion.tenantId(), ingestion.knowledgeBaseId(),
+                imported.document().id(),
+                ingestion.originalFileName(), ingestion.contentType(),
+                ingestion.fileSize(), ingestion.sha256(),
+                ingestion.storagePath(),
+                extracted.sourceType(),
+                DocumentIngestionStatus.CHUNKING, DocumentIngestionStage.CHUNK,
+                null, null,
+                imported.chunks().size(), 0,
+                ingestion.metadata(),
+                ingestion.createdAt(), Instant.now(), null
+            );
+            ingestionStore.save(ingestion);
+
+            if (!autoEmbed) {
+                // No embedding — delete OLD chunks by captured IDs, keep new ones
+                knowledgeBaseService.deleteChunksByIds(oldChunkIds);
+                deleteOldFile(oldStoragePath);
+                DocumentIngestion ready = readyIngestion(ingestion, imported.chunks().size(), 0);
+                return new DocumentIngestionResult(ready, imported.document(), imported.chunks());
+            }
+
+            // Auto-embed (if this fails, old data is untouched — spec safety)
+            ingestion = updateState(ingestion, DocumentIngestionStatus.EMBEDDING, DocumentIngestionStage.EMBED, null, null);
+            EmbeddingJobResult embedding = knowledgeBaseService.embedDocumentChunks(documentId);
+
+            // Embedding succeeded — delete OLD chunks by captured IDs, keep new ones
+            knowledgeBaseService.deleteChunksByIds(oldChunkIds);
+            deleteOldFile(oldStoragePath);
+
+            KnowledgeDocument refreshed = knowledgeBaseService.listDocuments(knowledgeBaseId).stream()
+                .filter(doc -> doc.id().equals(documentId))
+                .findFirst()
+                .orElse(imported.document());
+            DocumentIngestion ready = readyIngestion(ingestion, imported.chunks().size(), embedding.embeddedChunks());
+            return new DocumentIngestionResult(ready, refreshed, imported.chunks());
+
+        } catch (RuntimeException exception) {
+            // Clean up new file on failure (uses DocumentFileStorage for abstraction)
+            if (storedFile != null) {
+                try {
+                    fileStorage.delete(storedFile);
+                } catch (RuntimeException ignored) {
+                    // non-critical: best-effort cleanup
+                }
+            }
+            DocumentIngestion failed = failedIngestion(
+                    ingestion, ingestion.currentStage(), exception.getMessage(),
+                    ingestion.chunkCount(), ingestion.embeddedChunkCount()
+            );
+            return new DocumentIngestionResult(failed, null, List.of());
+        }
+    }
+
     public List<DocumentIngestion> listIngestions(UUID knowledgeBaseId) {
         return ingestionStore.findByKnowledgeBaseId(knowledgeBaseId);
     }
@@ -379,5 +518,16 @@ public class DocumentIngestionService {
             return DocumentSourceType.MARKDOWN;
         }
         return DocumentSourceType.TEXT;
+    }
+
+    private void deleteOldFile(String storagePath) {
+        if (storagePath == null || storagePath.isBlank()) {
+            return;
+        }
+        try {
+            java.nio.file.Files.deleteIfExists(java.nio.file.Path.of(storagePath));
+        } catch (java.io.IOException ignored) {
+            // non-critical: best-effort cleanup
+        }
     }
 }
