@@ -1,0 +1,150 @@
+package com.example.agentbackend.model;
+
+import com.example.agentbackend.domain.Message;
+import com.example.agentbackend.domain.ModelUsage;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.URI;
+import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
+
+@Component
+@ConditionalOnProperty(
+        name = "agent.model.chat.provider",
+        havingValue = "deepseek"
+)
+public class OpenAiCompatibleChatModelClient implements ModelClient {
+
+    private static final String PROVIDER = "deepseek";
+
+    private final ChatModelProperties properties;
+    private final RestClient restClient;
+
+    public OpenAiCompatibleChatModelClient(ChatModelProperties properties) {
+        this.properties = properties;
+        this.restClient = RestClient.builder()
+                .baseUrl(trimTrailingSlash(properties.getBaseUrl()))
+                .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + properties.getApiKey())
+                .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .requestFactory(requestFactory())
+                .build();
+    }
+
+    @Override
+    public ChatModelResponse chat(ChatModelRequest request) {
+        if (properties.getApiKey() == null || properties.getApiKey().isBlank()) {
+            throw new IllegalStateException("DEEPSEEK_API_KEY is required when agent.model.chat.provider=deepseek");
+        }
+
+        long startedAt = System.nanoTime();
+        OpenAiChatResponse response = restClient.post()
+                .uri("/chat/completions")
+                .body(new OpenAiChatRequest(
+                        properties.getModel(),
+                        toMessages(request.messages()),
+                        properties.getTemperature(),
+                        properties.getMaxTokens()
+                ))
+                .retrieve()
+                .body(OpenAiChatResponse.class);
+
+        if (response == null || response.choices() == null || response.choices().isEmpty()) {
+            throw new IllegalStateException("Chat completion API returned no choices");
+        }
+
+        String content = response.choices().get(0).message().content();
+        long latencyMs = Math.max(1, (System.nanoTime() - startedAt) / 1_000_000);
+        OpenAiUsage usage = response.usage();
+        return new ChatModelResponse(
+                content == null ? "" : content,
+                new ModelUsage(
+                        PROVIDER,
+                        properties.getModel(),
+                        usage == null ? estimateTokens(request.messages()) : usage.promptTokens(),
+                        usage == null ? estimateTokens(content) : usage.completionTokens(),
+                        latencyMs
+                )
+        );
+    }
+
+    private List<OpenAiChatMessage> toMessages(List<Message> messages) {
+        return messages.stream()
+                .map(message -> new OpenAiChatMessage(
+                        message.role().name().toLowerCase(Locale.ROOT),
+                        message.content()
+                ))
+                .toList();
+    }
+
+    private org.springframework.http.client.ClientHttpRequestFactory requestFactory() {
+        var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofMillis(properties.getTimeoutMs()));
+        factory.setReadTimeout(Duration.ofMillis(properties.getTimeoutMs()));
+        if (properties.getProxyUrl() != null && !properties.getProxyUrl().isBlank()) {
+            URI proxyUri = URI.create(properties.getProxyUrl());
+            int port = proxyUri.getPort() == -1 ? 80 : proxyUri.getPort();
+            factory.setProxy(new Proxy(Proxy.Type.HTTP, new InetSocketAddress(proxyUri.getHost(), port)));
+        }
+        return factory;
+    }
+
+    private String trimTrailingSlash(String value) {
+        if (value == null || value.isBlank()) {
+            return "https://api.deepseek.com";
+        }
+        return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
+    }
+
+    private int estimateTokens(List<Message> messages) {
+        return messages.stream()
+                .map(Message::content)
+                .mapToInt(this::estimateTokens)
+                .sum();
+    }
+
+    private int estimateTokens(String text) {
+        if (text == null || text.isBlank()) {
+            return 0;
+        }
+        return Math.max(1, (int) Math.ceil(text.length() / 4.0));
+    }
+
+    private record OpenAiChatRequest(
+            String model,
+            List<OpenAiChatMessage> messages,
+            double temperature,
+            @JsonProperty("max_tokens") int maxTokens
+    ) {
+    }
+
+    private record OpenAiChatMessage(
+            String role,
+            String content
+    ) {
+    }
+
+    private record OpenAiChatResponse(
+            List<OpenAiChoice> choices,
+            OpenAiUsage usage
+    ) {
+    }
+
+    private record OpenAiChoice(
+            OpenAiChatMessage message
+    ) {
+    }
+
+    private record OpenAiUsage(
+            @JsonProperty("prompt_tokens") int promptTokens,
+            @JsonProperty("completion_tokens") int completionTokens
+    ) {
+    }
+}

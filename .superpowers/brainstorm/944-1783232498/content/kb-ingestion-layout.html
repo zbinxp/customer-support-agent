@@ -1,0 +1,55 @@
+<h2>Knowledge Base Console: Ingestion Workflow Layout</h2>
+<p class="subtitle">低保真结构草图：上传附件、浏览文档/chunks、hybrid search、RAG eval 都在一个可演示页面内。</p>
+
+<div class="mockup">
+  <div class="mockup-header">Recommended Layout</div>
+  <div class="mockup-body">
+    <div style="display:grid;grid-template-columns:280px 1fr;gap:14px">
+      <div class="mock-sidebar">
+        <div class="label">Tenant / KB</div>
+        <div class="placeholder">KB selector</div>
+        <div class="placeholder">Create KB</div>
+        <div class="placeholder">Upload PDF / DOCX / MD / TXT</div>
+        <div class="placeholder">Ingestion status list</div>
+      </div>
+      <div class="mock-content">
+        <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:12px">
+          <div>
+            <div class="label">Documents</div>
+            <div class="placeholder">policy.pdf · READY · 12 chunks</div>
+            <div class="placeholder">faq.docx · PARSING</div>
+            <div class="placeholder">refund.md · FAILED</div>
+          </div>
+          <div>
+            <div class="label">Chunks</div>
+            <div class="placeholder">#0 · Shipping Policy · 130 tokens · EMBEDDED</div>
+            <div class="placeholder">#1 · Delivery Exception · 96 tokens · EMBEDDED</div>
+            <div class="placeholder">#2 · Refund Timing · 102 tokens · PENDING</div>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px">
+          <div class="placeholder">Hybrid Search: query + topK + results + trace</div>
+          <div class="placeholder">RAG Eval: cases from selected chunks + report</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="pros-cons">
+  <div class="pros">
+    <h4>Why this layout works</h4>
+    <ul>
+      <li>左侧固定管理 KB 和上传任务。</li>
+      <li>右侧上半部分证明文档和 chunks 可浏览。</li>
+      <li>右侧下半部分把 search 和 eval 连成 demo 闭环。</li>
+    </ul>
+  </div>
+  <div class="cons">
+    <h4>Trade-offs</h4>
+    <ul>
+      <li>一个页面承载较多信息，需要 tabs 或折叠控制密度。</li>
+      <li>异步 workflow 后续如果很复杂，可能需要单独 ingestion detail 页面。</li>
+    </ul>
+  </div>
+</div>

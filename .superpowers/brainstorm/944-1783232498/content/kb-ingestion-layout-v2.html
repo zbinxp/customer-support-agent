@@ -1,0 +1,42 @@
+<h2>Knowledge Base Console: Revised Navigation</h2>
+<p class="subtitle">根据反馈调整：Hybrid Search 和 RAG Eval 独立成页面，KB 页面只负责文档导入、浏览和 chunk 展开。</p>
+
+<div class="split">
+  <div class="mockup">
+    <div class="mockup-header">Page 1: KB Documents</div>
+    <div class="mockup-body">
+      <div style="display:grid;grid-template-columns:280px 1fr;gap:14px">
+        <div class="mock-sidebar">
+          <div class="label">KB Management</div>
+          <div class="placeholder">Tenant selector</div>
+          <div class="placeholder">KB selector / create KB</div>
+          <div class="placeholder">Upload PDF / DOCX / MD / TXT</div>
+          <div class="placeholder">Recent ingestion status</div>
+        </div>
+        <div class="mock-content">
+          <div class="label">Documents under selected KB</div>
+          <div class="placeholder">policy.pdf · READY · 12 chunks<br><small>Shipping, delivery exception, and support ticket policy summary...</small></div>
+          <div class="placeholder">faq.docx · EMBEDDED · 7 chunks<br><small>Customer package tracking and missing update guidance...</small></div>
+          <div class="placeholder">refund.md · FAILED<br><small>Refund workflow and payment method policy...</small></div>
+          <div style="margin-top:14px" class="placeholder">Selected document chunks expand here: #0, #1, #2...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mockup">
+    <div class="mockup-header">Navigation Split</div>
+    <div class="mockup-body">
+      <div class="mock-nav">Dashboard | Run | Tools | Approvals | KB Documents | Hybrid Search | RAG Eval | Audit</div>
+      <div style="display:grid;gap:12px;margin-top:14px">
+        <div class="placeholder">Hybrid Search page: choose KB, query, topK, result cards, citation preview, rewrite/rerank trace.</div>
+        <div class="placeholder">RAG Eval page: choose KB, add cases from chunks, run eval, show top1/topK accuracy and failures.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Revised Product Rule</h3>
+  <p>KB Documents is the source management page. Hybrid Search is the retrieval-debug page. RAG Eval is the quality-check page. The pages share the same selected tenant/KB defaults but do not compete for space.</p>
+</div>

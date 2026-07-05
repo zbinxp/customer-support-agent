@@ -1,0 +1,51 @@
+<h2>Knowledge Base Console: Tabbed Workspace</h2>
+<p class="subtitle">把 Documents、Hybrid Search、RAG Eval 放在同一个 KB 页面内，用 tabs 共享 tenant/KB 上下文。</p>
+
+<div class="mockup">
+  <div class="mockup-header">Knowledge Base Page</div>
+  <div class="mockup-body">
+    <div style="display:grid;grid-template-columns:280px 1fr;gap:14px">
+      <div class="mock-sidebar">
+        <div class="label">Shared Context</div>
+        <div class="placeholder">Tenant selector</div>
+        <div class="placeholder">KB selector / create KB</div>
+        <div class="placeholder">KB summary: docs, chunks, ready/failed</div>
+      </div>
+      <div class="mock-content">
+        <div class="mock-nav">Documents | Hybrid Search | RAG Eval</div>
+        <div style="display:grid;gap:12px;margin-top:14px">
+          <div class="placeholder">
+            <strong>Documents tab</strong><br>
+            Upload PDF/DOCX/MD/TXT, show ingestion status, list documents with summary, expand selected document chunks.
+          </div>
+          <div class="placeholder">
+            <strong>Hybrid Search tab</strong><br>
+            Query + topK, result cards, citation preview, rewrite trace, rerank trace.
+          </div>
+          <div class="placeholder">
+            <strong>RAG Eval tab</strong><br>
+            Add eval cases from chunks, run eval, show top1/topK accuracy, failures, trace.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="pros-cons">
+  <div class="pros">
+    <h4>Pros</h4>
+    <ul>
+      <li>一个 KB 上下文贯穿文档、搜索、评测。</li>
+      <li>全局导航更干净，不会变成一排 RAG 子页面。</li>
+      <li>更适合面试 demo：按 tabs 顺序讲完整 RAG 生命周期。</li>
+    </ul>
+  </div>
+  <div class="cons">
+    <h4>Watch-outs</h4>
+    <ul>
+      <li>每个 tab 内部要保持克制，避免重新变拥挤。</li>
+      <li>Eval case 从 chunks 添加时，可能需要跨 tab 暂存选择。</li>
+    </ul>
+  </div>
+</div>
