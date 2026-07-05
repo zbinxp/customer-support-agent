@@ -181,6 +181,10 @@ public class KnowledgeBaseService {
         return chunkStore.findByDocumentId(documentId);
     }
 
+    public void deleteChunksByIds(List<UUID> chunkIds) {
+        chunkStore.deleteAllById(chunkIds);
+    }
+
     public EmbeddingJobResult embedDocumentChunks(UUID documentId) {
         KnowledgeDocument document = documentStore.findById(documentId)
                 .orElseThrow(() -> new IllegalArgumentException("Document not found: " + documentId));
