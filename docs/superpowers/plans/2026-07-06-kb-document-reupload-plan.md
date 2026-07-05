@@ -91,7 +91,7 @@ git commit -m "feat: add delete method to DocumentFileStorage"
 To `DocumentIngestionStore.java`, add after `findByKnowledgeBaseId()`:
 
 ```java
-List<DocumentIngestion> findByDocumentId(UUID documentId);
+List<DocumentIngestion> findReadyByDocumentId(UUID documentId);
 ```
 
 - [ ] **Step 2: Add JDBC implementation**
@@ -100,7 +100,7 @@ To `JdbcDocumentIngestionStore.java`:
 
 ```java
 @Override
-public List<DocumentIngestion> findByDocumentId(UUID documentId) {
+public List<DocumentIngestion> findReadyByDocumentId(UUID documentId) {
     return jdbcTemplate.query("""
                     SELECT id, tenant_id, knowledge_base_id, document_id, original_file_name,
                            content_type, file_size, sha256, storage_path, source_type, status,
@@ -122,7 +122,7 @@ public List<DocumentIngestion> findByDocumentId(UUID documentId) {
 
 ```bash
 git add src/main/java/com/example/agentbackend/rag/store/DocumentIngestionStore.java src/main/java/com/example/agentbackend/rag/store/JdbcDocumentIngestionStore.java
-git commit -m "feat: add findByDocumentId to DocumentIngestionStore"
+git commit -m "feat: add findReadyByDocumentId to DocumentIngestionStore"
 ```
 
 ---
@@ -272,7 +272,7 @@ public DocumentIngestionResult reuploadAndIngest(
     List<UUID> oldChunkIds = knowledgeBaseService.listChunks(documentId).stream()
             .map(DocumentChunk::id)
             .toList();
-    List<DocumentIngestion> oldIngestions = ingestionStore.findByDocumentId(documentId);
+    List<DocumentIngestion> oldIngestions = ingestionStore.findReadyByDocumentId(documentId);
     String oldStoragePath = oldIngestions.stream()
             .filter(ingestion -> !ingestion.storagePath().isBlank())
             .findFirst()
