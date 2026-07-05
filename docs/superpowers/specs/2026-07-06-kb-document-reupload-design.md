@@ -45,23 +45,36 @@ Content-Type: multipart/form-data
 
 ### 实现逻辑 (`DocumentIngestionService.reuploadAndIngest()`)
 
+采用"先建后删"策略，确保任何步骤失败都不会损坏原有文档：
+
 1. 校验 `documentId` 存在且属于指定的 `knowledgeBaseId`
-2. 查询旧文档的 `storagePath`，删除文件存储中的旧文件
-3. 删除该文档的所有旧 chunks（`document_chunk` 表）
-4. 保存新文件到存储
-5. 提取文本 → 分块 → 保存新 chunks
-6. 如果 `autoEmbed=true`，生成向量
-7. 更新 `knowledge_document` 的 `updated_at`
-8. 返回 `DocumentIngestionResult`
+2. 查询该文档最新一次成功 ingestion 的 `storagePath`（从 `document_ingestion` 表获取，按 `created_at` 降序取最新一条）
+3. 保存新文件到存储（若失败 → 原文档不受影响）
+4. 提取文本（若失败 → 删除新文件，返回错误）
+5. 分块并保存新 chunks 到 DB（若失败 → 删除新文件，返回错误。此时旧 chunks 和旧文件仍完整保留）
+6. 若 `autoEmbed=true`，为新 chunks 生成向量（若失败 → chunks 保持 `PENDING` 状态，用户可通过现有"Embed Chunks"功能补做。不会破坏已有数据）
+7. **此时新数据全部就绪，开始清理旧数据：** 删除旧文件存储 → 删除旧 chunks（`DELETE FROM document_chunk WHERE document_id = ?`）
+8. 更新 `knowledge_document` 的 `updated_at` 时间戳
+9. 返回 `DocumentIngestionResult`
+
+**总结：** 步骤 3-6 失败 → 原文档完全不受影响。步骤 7 开始清理旧数据时，新数据已就绪，服务不会出现无数据状态。
+
+### 数据模型说明
+
+- **`storagePath`** 字段位于 `document_ingestion` 表（列名 `storage_path`），不在 `knowledge_document` 表
+- 格式：`local-upload://{tenantId}/{knowledgeBaseId}/{ingestionId}/{originalFileName}`
+- 文件系统实际路径：`rootDirectory/{tenantId}/{knowledgeBaseId}/{ingestionId}/{originalFileName}`
+- `StoredDocumentFile` 已有 `path`（`java.nio.file.Path`）和 `storageUri` 字段，可直接用于文件删除
 
 ### 新增 Store 方法
 
-| Store | 方法 | SQL |
-|-------|------|-----|
+| Store | 方法 | SQL / 说明 |
+|-------|------|-----------|
 | `JdbcDocumentChunkStore` | `deleteByDocumentId(documentId)` | `DELETE FROM document_chunk WHERE document_id = ?` |
-| `JdbcKnowledgeDocumentStore` | `findById(id)` | `SELECT ... FROM knowledge_document WHERE id = ?` |
+| `JdbcKnowledgeDocumentStore` | `findById(id)` | `SELECT ... FROM knowledge_document WHERE id = ?`（已存在，确认可用） |
 | `JdbcKnowledgeDocumentStore` | `updateTimestamp(documentId)` | `UPDATE knowledge_document SET updated_at = NOW() WHERE id = ?` |
-| `DocumentFileStorage` | `delete(storagePath)` | 删除文件系统中的文件 |
+| `JdbcDocumentIngestionStore` | `findByDocumentId(documentId)` | `SELECT ... FROM document_ingestion WHERE document_id = ? ORDER BY created_at DESC` → 取最新一条获取 `storagePath` |
+| `DocumentFileStorage` | `delete(StoredDocumentFile)` | 通过 `StoredDocumentFile.path` 删除文件系统上的文件 |
 
 ### 涉及文件
 
@@ -71,10 +84,11 @@ Content-Type: multipart/form-data
 | `DocumentIngestionService.java` | +1 方法 `reuploadAndIngest()` |
 | `DocumentChunkStore.java` | +1 接口方法 `deleteByDocumentId()` |
 | `JdbcDocumentChunkStore.java` | +1 实现方法 `deleteByDocumentId()` |
-| `KnowledgeDocumentStore.java` | +2 接口方法 `findById()`, `updateTimestamp()` |
-| `JdbcKnowledgeDocumentStore.java` | +2 实现方法 |
-| `DocumentFileStorage.java` | +1 接口方法 `delete()` |
-| `StoredDocumentFile.java` | 可能需要添加 `storagePath` 字段 |
+| `DocumentIngestionStore.java` | +1 接口方法 `findByDocumentId()` |
+| `JdbcDocumentIngestionStore.java` | +1 实现方法 `findByDocumentId()` |
+| `KnowledgeDocumentStore.java` | +1 接口方法 `updateTimestamp()`（`findById()` 已存在） |
+| `JdbcKnowledgeDocumentStore.java` | +1 实现方法 `updateTimestamp()` |
+| `DocumentFileStorage.java` | +1 方法 `delete(StoredDocumentFile)` |
 
 ## 前端改动
 
@@ -124,8 +138,10 @@ export async function reuploadKnowledgeDocument(
 `App.tsx` — `KnowledgeBasePage` / `DocumentsTab`：
 - 新增状态：`reuploadDocumentId`
 - 上传表单增加"覆盖上传"模式检测
+- 切换为覆盖模式时表单标题和按钮文案变化（"上传文档" → "覆盖上传: {文档标题}"，"Upload Document" → "Upload & Overwrite"）
 - 上传成功后刷新 documents、ingestions、chunks
-- 取消按钮重置状态
+- 取消按钮重置 `reuploadDocumentId` 回到普通上传模式
+- **确认对话框（可选增强）：** 首次点击"更新"时弹出确认，提示"此操作将替换当前文档内容并重新分块"，用户确认后才显示文件选择器。当前版本考虑先跳过确认框保持简洁，后续可添加。
 
 ### 涉及前端文件
 
