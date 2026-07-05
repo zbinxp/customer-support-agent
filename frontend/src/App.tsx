@@ -41,7 +41,8 @@ import {
   listTools,
   requestToolApproval,
   sendMessage,
-  uploadKnowledgeDocument
+  uploadKnowledgeDocument,
+  reuploadKnowledgeDocument
 } from './api';
 import { useRunEvents } from './useRunEvents';
 import type {
@@ -742,6 +743,7 @@ function KnowledgeBasePage() {
   const [topK, setTopK] = useState(3);
   const [evalTopK, setEvalTopK] = useState(3);
   const [evalCases, setEvalCases] = useState<Array<RagEvalCase & { id: string }>>([]);
+  const [reuploadDocumentId, setReuploadDocumentId] = useState('');
 
   const knowledgeBasesQuery = useQuery({
     queryKey: ['knowledge-bases', tenantId],
@@ -804,6 +806,25 @@ function KnowledgeBasePage() {
       }
       documentsQuery.refetch();
       ingestionsQuery.refetch();
+    }
+  });
+
+  const reuploadMutation = useMutation({
+    mutationFn: () =>
+      reuploadKnowledgeDocument(activeKnowledgeBaseId, reuploadDocumentId, {
+        tenantId,
+        file: uploadFile!,
+        chunkSize,
+        overlap,
+        autoEmbed,
+        metadataJson: documentMetadata
+      }),
+    onSuccess: () => {
+      setReuploadDocumentId('');
+      setUploadFile(null);
+      documentsQuery.refetch();
+      ingestionsQuery.refetch();
+      if (selectedDocumentId) chunksQuery.refetch();
     }
   });
 
@@ -951,6 +972,10 @@ function KnowledgeBasePage() {
               setDocumentMetadata={setDocumentMetadata}
               uploadPending={uploadDocumentMutation.isPending}
               uploadError={uploadDocumentMutation.error}
+              reuploadDocumentId={reuploadDocumentId}
+              setReuploadDocumentId={setReuploadDocumentId}
+              reuploadPending={reuploadMutation.isPending}
+              onReupload={() => reuploadMutation.mutate()}
               onUpload={() => {
                 parseJsonObject(documentMetadata);
                 uploadDocumentMutation.mutate();
@@ -1017,6 +1042,10 @@ function DocumentsTab({
   uploadPending,
   uploadError,
   onUpload,
+  reuploadDocumentId,
+  setReuploadDocumentId,
+  reuploadPending,
+  onReupload,
   ingestions,
   ingestionsLoading,
   documents,
@@ -1043,6 +1072,10 @@ function DocumentsTab({
   uploadPending: boolean;
   uploadError: unknown;
   onUpload: () => void;
+  reuploadDocumentId: string;
+  setReuploadDocumentId: (value: string) => void;
+  reuploadPending: boolean;
+  onReupload: () => void;
   ingestions: DocumentIngestion[];
   ingestionsLoading: boolean;
   documents: KnowledgeDocument[];
@@ -1058,8 +1091,8 @@ function DocumentsTab({
       <section className="uploadPanel">
         <div className="panelHeader compact">
           <div>
-            <h2>Document Upload</h2>
-            <p>Supports PDF, Word, Markdown, and text attachments.</p>
+            <h2>{reuploadDocumentId ? `Overwrite: ${documents.find(d => d.id === reuploadDocumentId)?.title || ''}` : 'Document Upload'}</h2>
+            <p>{reuploadDocumentId ? 'Select a file to overwrite the existing document content.' : 'Supports PDF, Word, Markdown, and text attachments.'}</p>
           </div>
           <Upload size={20} />
         </div>
@@ -1095,14 +1128,21 @@ function DocumentsTab({
           Metadata JSON
           <textarea value={documentMetadata} onChange={(event) => setDocumentMetadata(event.target.value)} rows={4} />
         </label>
-        <button
-          className="primaryButton inline"
-          onClick={onUpload}
-          disabled={!activeKnowledgeBaseId || !uploadFile || uploadPending}
-        >
-          <Upload size={17} />
-          Upload Document
-        </button>
+        <div className="buttonRow">
+          <button
+            className="primaryButton inline"
+            onClick={reuploadDocumentId ? onReupload : onUpload}
+            disabled={!activeKnowledgeBaseId || !uploadFile || (reuploadDocumentId ? reuploadPending : uploadPending)}
+          >
+            <Upload size={17} />
+            {reuploadDocumentId ? 'Reupload Document' : 'Upload Document'}
+          </button>
+          {reuploadDocumentId && (
+            <button className="secondaryButton" onClick={() => setReuploadDocumentId('')}>
+              Cancel
+            </button>
+          )}
+        </div>
         <ErrorBlock error={uploadError} />
       </section>
 
@@ -1114,6 +1154,7 @@ function DocumentsTab({
           loading={documentsLoading}
           selectedDocumentId={selectedDocumentId}
           onSelect={onSelectDocument}
+          onStartUpdate={setReuploadDocumentId}
         />
         <ChunkList chunks={chunks} loading={chunksLoading} selectedDocumentId={selectedDocumentId} onAddEvalCase={onAddEvalCase} />
       </div>
@@ -1153,12 +1194,14 @@ function DocumentList({
   documents,
   loading,
   selectedDocumentId,
-  onSelect
+  onSelect,
+  onStartUpdate
 }: {
   documents: KnowledgeDocument[];
   loading: boolean;
   selectedDocumentId: string;
   onSelect: (documentId: string) => void;
+  onStartUpdate?: (documentId: string) => void;
 }) {
   return (
     <div className="documentListCard">
@@ -1170,17 +1213,30 @@ function DocumentList({
       ) : (
         <div className="compactList">
           {documents.map((document) => (
-            <button
+            <div
               className={`documentRow ${selectedDocumentId === document.id ? 'selected' : ''}`}
               key={document.id}
               onClick={() => onSelect(document.id)}
+              role="button"
+              tabIndex={0}
             >
               <div>
                 <strong>{document.title}</strong>
                 <span>{document.sourceType} · {documentSummary(document)}</span>
               </div>
               <StatusBadge status={document.status} />
-            </button>
+              {onStartUpdate && (
+                <button
+                  className="compactButton"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onStartUpdate(document.id);
+                  }}
+                >
+                  Update
+                </button>
+              )}
+            </div>
           ))}
         </div>
       )}
