@@ -135,6 +135,26 @@ public class KnowledgeBaseController {
         );
     }
 
+    @PostMapping(value = "/{knowledgeBaseId}/documents/{documentId}/reupload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public DocumentIngestionResult reuploadDocument(
+            @PathVariable UUID knowledgeBaseId,
+            @PathVariable UUID documentId,
+            @RequestParam String tenantId,
+            @RequestParam MultipartFile file,
+            @RequestParam(required = false) Integer chunkSize,
+            @RequestParam(required = false) Integer overlap,
+            @RequestParam(defaultValue = "true") boolean autoEmbed,
+            @RequestParam(required = false) String metadataJson
+    ) {
+        return documentIngestionService.reuploadAndIngest(
+                knowledgeBaseId, documentId, tenantId, file,
+                chunkSize == null ? DocumentChunker.DEFAULT_CHUNK_SIZE : chunkSize,
+                overlap == null ? DocumentChunker.DEFAULT_OVERLAP : overlap,
+                autoEmbed,
+                parseMetadata(metadataJson)
+        );
+    }
+
     @GetMapping("/{knowledgeBaseId}/documents")
     public List<KnowledgeDocument> listDocuments(@PathVariable UUID knowledgeBaseId) {
         return knowledgeBaseService.listDocuments(knowledgeBaseId);
