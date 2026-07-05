@@ -2,15 +2,15 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add "re-upload to overwrite" feature for existing KB documents — users can select a document in the KB list, upload a new file, and the system replaces old chunks/embeddings with new ones.
+**Goal:** Add "re-upload to overwrite" feature for existing KB documents — users select a document, upload a new file, and the system replaces old chunks/embeddings with new content.
 
-**Architecture:** Backend-first: new Store interface methods → new Service method (`reuploadAndIngest`) → new Controller endpoint. Frontend adds an inline "Update" button on document list rows that switches the upload form to "overwrite" mode. The upload reuses existing text extraction, chunking, and embedding logic.
+**Architecture:** Backend-first: new Store methods → new Service method (`reuploadAndIngest`) → new Controller endpoint. Frontend adds inline "Update" button on document list rows. Upload reuses existing text extraction, chunking, and embedding logic with a "create-then-delete" strategy for safety.
 
 **Tech Stack:** Spring Boot 3 / Java 21, PostgreSQL pgvector, React 19 / TypeScript, TanStack Query
 
 ---
 
-### Task 1: Add `deleteByDocumentId()` to `DocumentChunkStore`
+### Task 1: Add `deleteAllById()` to `DocumentChunkStore`
 
 **Files:**
 - Modify: `src/main/java/com/example/agentbackend/rag/store/DocumentChunkStore.java`
@@ -18,20 +18,24 @@
 
 - [ ] **Step 1: Add interface method**
 
-To `DocumentChunkStore.java`, add after the existing methods:
+To `DocumentChunkStore.java`, add after existing methods:
 
 ```java
-void deleteByDocumentId(UUID documentId);
+void deleteAllById(List<UUID> ids);
 ```
 
 - [ ] **Step 2: Add JDBC implementation**
 
-To `JdbcDocumentChunkStore.java`, add after `findByDocumentId()`:
+To `JdbcDocumentChunkStore.java`:
 
 ```java
 @Override
-public void deleteByDocumentId(UUID documentId) {
-    jdbcTemplate.update("DELETE FROM document_chunk WHERE document_id = ?", documentId);
+public void deleteAllById(List<UUID> ids) {
+    if (ids == null || ids.isEmpty()) {
+        return;
+    }
+    String placeholders = ids.stream().map(id -> "?").collect(java.util.stream.Collectors.joining(","));
+    jdbcTemplate.update("DELETE FROM document_chunk WHERE id IN (" + placeholders + ")", ids.toArray());
 }
 ```
 
@@ -39,7 +43,7 @@ public void deleteByDocumentId(UUID documentId) {
 
 ```bash
 git add src/main/java/com/example/agentbackend/rag/store/DocumentChunkStore.java src/main/java/com/example/agentbackend/rag/store/JdbcDocumentChunkStore.java
-git commit -m "feat: add deleteByDocumentId to DocumentChunkStore"
+git commit -m "feat: add deleteAllById to DocumentChunkStore"
 ```
 
 ---
@@ -60,7 +64,7 @@ List<DocumentIngestion> findByDocumentId(UUID documentId);
 
 - [ ] **Step 2: Add JDBC implementation**
 
-To `JdbcDocumentIngestionStore.java`, add after `findByKnowledgeBaseId()`:
+To `JdbcDocumentIngestionStore.java`:
 
 ```java
 @Override
@@ -91,18 +95,18 @@ git commit -m "feat: add findByDocumentId to DocumentIngestionStore"
 
 ---
 
-### Task 3: Add `deleteDocumentChunks()` to `KnowledgeBaseService`
+### Task 3: Add `deleteChunksByIds()` to `KnowledgeBaseService`
 
 **Files:**
 - Modify: `src/main/java/com/example/agentbackend/rag/service/KnowledgeBaseService.java`
 
-- [ ] **Step 1: Add deleteDocumentChunks method**
+- [ ] **Step 1: Add deleteChunksByIds method**
 
-Add to `KnowledgeBaseService`, after `importDocument()` (before `replaceDocumentChunks` if doing both):
+Add to `KnowledgeBaseService`, after `listChunks()`:
 
 ```java
-public void deleteDocumentChunks(UUID documentId) {
-    chunkStore.deleteByDocumentId(documentId);
+public void deleteChunksByIds(List<UUID> chunkIds) {
+    chunkStore.deleteAllById(chunkIds);
 }
 ```
 
@@ -110,26 +114,21 @@ public void deleteDocumentChunks(UUID documentId) {
 
 ```bash
 git add src/main/java/com/example/agentbackend/rag/service/KnowledgeBaseService.java
-git commit -m "feat: add deleteDocumentChunks to KnowledgeBaseService"
+git commit -m "feat: add deleteChunksByIds to KnowledgeBaseService"
 ```
 
 ---
 
 ### Task 4: Add `replaceDocumentChunks()` to `KnowledgeBaseService`
 
-This method:
-1. Chunks new content under the **existing** document ID
-2. Saves new chunks (does NOT delete old chunks — that happens later after embedding in `reuploadAndIngest()`)
-3. Updates document status to CHUNKED and replaces document metadata
-
-**Note:** Old chunks are NOT deleted here to preserve the spec's "create-first-then-delete" guarantee. If this method fails, old data remains intact.
+This method chunks new content and saves under an **existing** document ID (unlike `importDocument()` which creates a new document). It does NOT delete old chunks — that happens later in `reuploadAndIngest()` after embedding to preserve the "create-then-delete" guarantee.
 
 **Files:**
 - Modify: `src/main/java/com/example/agentbackend/rag/service/KnowledgeBaseService.java`
 
 - [ ] **Step 1: Add replaceDocumentChunks method**
 
-Add to `KnowledgeBaseService`, after `deleteDocumentChunks()`:
+Add to `KnowledgeBaseService`, after `deleteChunksByIds()`:
 
 ```java
 public DocumentImportResult replaceDocumentChunks(
@@ -143,7 +142,7 @@ public DocumentImportResult replaceDocumentChunks(
         int overlap,
         Map<String, Object> documentMetadata
 ) {
-    // Chunk new content (old chunks still exist at this point — preserving spec safety)
+    // Chunk new content (old chunks still exist — spec safety)
     List<DocumentChunker.ChunkDraft> drafts = documentChunker.chunk(content, chunkSize, overlap);
     List<DocumentChunk> chunks = new java.util.ArrayList<>();
     Instant now = Instant.now();
@@ -182,7 +181,7 @@ public DocumentImportResult replaceDocumentChunks(
             existing.sourceType(),
             existing.sourceUri(),
             DocumentStatus.CHUNKED,
-            documentMetadata,  // receives user metadata + ingestion info
+            documentMetadata,  // user metadata + ingestion info
             existing.createdAt(),
             Instant.now()
     );
@@ -202,24 +201,23 @@ git commit -m "feat: add replaceDocumentChunks to KnowledgeBaseService"
 
 ### Task 5: Implement `reuploadAndIngest()` in `DocumentIngestionService`
 
-This is the core service method. It follows the spec's "create-first-then-delete" order:
+Core service method. "Create-then-delete" order:
+1. Validate document, find old storagePath
+2. Capture old chunk IDs (before new chunks overwrite)
+3. Create ingestion record → store file → extract text
+4. Chunk + save new chunks (old chunks + old file still intact)
+5. Auto-embed (if fails, old data is untouched)
+6. **After embed succeeds:** delete old chunks by captured IDs, delete old file
+7. Mark ingestion READY
 
-1. Validates the document exists, finds old storagePath for later cleanup
-2. Creates a new ingestion record
-3. Stores the new file, extracts text
-4. Chunks + saves new chunks via `KnowledgeBaseService.replaceDocumentChunks()` (old data still intact)
-5. Auto-embeds new chunks
-6. **Only after embedding succeeds:** deletes old chunks + old file from disk
-7. Updates document metadata (if provided), marks ingestion READY
-
-`DocumentIngestionService` already has the needed dependencies — no new injections needed.
+`DocumentIngestionService` already has needed dependencies — no new injections.
 
 **Files:**
 - Modify: `src/main/java/com/example/agentbackend/rag/service/DocumentIngestionService.java`
 
 - [ ] **Step 1: Add `reuploadAndIngest()` method**
 
-Add to `DocumentIngestionService` after `uploadAndIngest()`:
+Add after `uploadAndIngest()`:
 
 ```java
 public DocumentIngestionResult reuploadAndIngest(
@@ -238,7 +236,10 @@ public DocumentIngestionResult reuploadAndIngest(
             .findFirst()
             .orElseThrow(() -> new IllegalArgumentException("Document not found: " + documentId));
 
-    // Find old storage path for later cleanup
+    // Capture old chunk IDs and storage path BEFORE anything changes
+    List<UUID> oldChunkIds = knowledgeBaseService.listChunks(documentId).stream()
+            .map(DocumentChunk::id)
+            .toList();
     List<DocumentIngestion> oldIngestions = ingestionStore.findByDocumentId(documentId);
     String oldStoragePath = oldIngestions.stream()
             .filter(ingestion -> !ingestion.storagePath().isBlank())
@@ -279,7 +280,7 @@ public DocumentIngestionResult reuploadAndIngest(
             throw new IllegalArgumentException("No extractable text found in uploaded document");
         }
 
-        // Save new chunks (old chunks still intact — spec safety guarantee)
+        // Save new chunks (old chunks + old file still intact — spec safety)
         ingestion = updateState(ingestion, DocumentIngestionStatus.CHUNKING, DocumentIngestionStage.CHUNK, null, null);
         Map<String, Object> effectiveMetadata = (metadata != null && !metadata.isEmpty())
                 ? metadata
@@ -292,19 +293,19 @@ public DocumentIngestionResult reuploadAndIngest(
         );
 
         if (!autoEmbed) {
-            // No embedding needed — clean up old data now
-            knowledgeBaseService.deleteDocumentChunks(documentId);
+            // No embedding — delete OLD chunks by captured IDs, keep new ones
+            knowledgeBaseService.deleteChunksByIds(oldChunkIds);
             deleteOldFile(oldStoragePath);
             DocumentIngestion ready = readyIngestion(ingestion, imported.chunks().size(), 0);
             return new DocumentIngestionResult(ready, imported.document(), imported.chunks());
         }
 
-        // Auto-embed (if this fails, old chunks still exist — spec safety)
+        // Auto-embed (if this fails, old data is untouched — spec safety)
         ingestion = updateState(ingestion, DocumentIngestionStatus.EMBEDDING, DocumentIngestionStage.EMBED, null, null);
         EmbeddingJobResult embedding = knowledgeBaseService.embedDocumentChunks(documentId);
 
-        // Embedding succeeded — safe to delete old data now
-        knowledgeBaseService.deleteDocumentChunks(documentId);
+        // Embedding succeeded — delete OLD chunks by captured IDs, keep new ones
+        knowledgeBaseService.deleteChunksByIds(oldChunkIds);
         deleteOldFile(oldStoragePath);
 
         DocumentIngestion ready = readyIngestion(ingestion, imported.chunks().size(), embedding.embeddedChunks());
@@ -316,7 +317,7 @@ public DocumentIngestionResult reuploadAndIngest(
             try {
                 java.nio.file.Files.deleteIfExists(storedFile.path());
             } catch (java.io.IOException ignored) {
-                // non-critical: best-effort cleanup
+                // non-critical
             }
         }
         DocumentIngestion failed = failedIngestion(
@@ -361,7 +362,7 @@ git commit -m "feat: implement reuploadAndIngest service method"
 
 - [ ] **Step 1: Add reupload endpoint**
 
-Add to `KnowledgeBaseController`, after `uploadDocument()`:
+Add after `uploadDocument()`:
 
 ```java
 @PostMapping(value = "/{knowledgeBaseId}/documents/{documentId}/reupload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -376,10 +377,7 @@ public DocumentIngestionResult reuploadDocument(
         @RequestParam(required = false) String metadataJson
 ) {
     return documentIngestionService.reuploadAndIngest(
-            knowledgeBaseId,
-            documentId,
-            tenantId,
-            file,
+            knowledgeBaseId, documentId, tenantId, file,
             chunkSize == null ? DocumentChunker.DEFAULT_CHUNK_SIZE : chunkSize,
             overlap == null ? DocumentChunker.DEFAULT_OVERLAP : overlap,
             autoEmbed,
@@ -388,11 +386,7 @@ public DocumentIngestionResult reuploadDocument(
 }
 ```
 
-- [ ] **Step 2: Inject DocumentChunker reference for DEFAULT_CHUNK_SIZE**
-
-The controller already uses `DocumentChunker.DEFAULT_CHUNK_SIZE` in `uploadDocument()`. No extra import needed.
-
-- [ ] **Step 3: Commit**
+- [ ] **Step 2: Commit**
 
 ```bash
 git add src/main/java/com/example/agentbackend/rag/web/KnowledgeBaseController.java
@@ -408,7 +402,7 @@ git commit -m "feat: add reupload endpoint to KnowledgeBaseController"
 
 - [ ] **Step 1: Add the function**
 
-Add to `frontend/src/api.ts`, after `uploadKnowledgeDocument()`:
+Add after `uploadKnowledgeDocument()`:
 
 ```typescript
 export async function reuploadKnowledgeDocument(
@@ -453,9 +447,9 @@ git commit -m "feat: add reuploadKnowledgeDocument API function"
 **Files:**
 - Modify: `frontend/src/App.tsx`
 
-- [ ] **Step 1: Add state and import**
+- [ ] **Step 1: Add state**
 
-In `KnowledgeBasePage` component, add state:
+In `KnowledgeBasePage` component, add:
 
 ```typescript
 const [reuploadDocumentId, setReuploadDocumentId] = useState('');
@@ -463,30 +457,26 @@ const [reuploadDocumentId, setReuploadDocumentId] = useState('');
 
 - [ ] **Step 2: Add "Update" button to DocumentList rows**
 
-In the `DocumentList` component (around line 1183, after the StatusBadge), add:
+Add an `onStartUpdate` prop to `DocumentList`. In each row, after the StatusBadge:
 
 ```tsx
 <button
   className="compactButton"
-  onClick={(e) => {
-    e.stopPropagation();
-    onStartUpdate(document.id);
-  }}
+  onClick={(e) => { e.stopPropagation(); onStartUpdate(document.id); }}
   title="Upload new file to replace this document"
 >
   Update
 </button>
 ```
 
-Add `onStartUpdate` to `DocumentList` props type.
+- [ ] **Step 3: Wire reupload in DocumentsTab**
 
-- [ ] **Step 3: Wire up reupload flow in DocumentsTab**
-
-In `DocumentsTab`, when `reuploadDocumentId` is set:
-- Change the form section title to "Overwrite: {documentTitle}"
-- Change the submit button text to "Upload & Overwrite"
+When `reuploadDocumentId` is set:
+- Form title changes to "Overwrite: {documentTitle}"
+- Submit button changes to "Upload & Overwrite"
 - On submit, call `reuploadKnowledgeDocument()` instead of `uploadKnowledgeDocument()`
-- Add a Cancel button to reset `reuploadDocumentId`
+- Cancel button resets `reuploadDocumentId` to ''
+- On success, refresh documents, ingestions, and chunks
 
 - [ ] **Step 4: Commit**
 
@@ -497,59 +487,58 @@ git commit -m "feat: add reupload UI to KnowledgeBasePage"
 
 ---
 
-### Task 9: Write tests for reupload flow
+### Task 9: Write integration test
 
 **Files:**
 - Modify: `src/test/java/com/example/agentbackend/rag/service/DocumentIngestionServiceTests.java`
 
-- [ ] **Step 1: Write test for text document reupload**
-
-Add to `DocumentIngestionServiceTests.java`:
+- [ ] **Step 1: Add test for text document reupload**
 
 ```java
 @Test
 void reuploadTextDocumentReplacesChunks() {
-    // Create KB
     KnowledgeBase knowledgeBase = knowledgeBaseService.createKnowledgeBase(
             "tenant-reupload", "Reupload KB", "Testing reupload", Map.of());
-    
-    // First upload
+
     MockMultipartFile file1 = new MockMultipartFile(
             "file", "policy-v1.md", "text/markdown",
-            "## Version 1\nOriginal policy content for customer returns.".getBytes());
+            "## Version 1\nOriginal policy content.".getBytes());
     DocumentIngestionResult first = ingestionService.uploadAndIngest(
             knowledgeBase.id(), "tenant-reupload", "Return Policy", file1,
             40, 5, true, Map.of("version", "1"));
-    
+
     UUID docId = first.document().id();
     assertThat(first.chunks()).isNotEmpty();
-    int originalChunkCount = first.chunks().size();
-    
-    // Reupload
+
     MockMultipartFile file2 = new MockMultipartFile(
             "file", "policy-v2.md", "text/markdown",
-            "## Version 2\nUpdated return policy.\n\n## New Section\nExtended coverage.".getBytes());
+            "## Version 2\nUpdated policy.\n\n## New Section\nExtended coverage.".getBytes());
     DocumentIngestionResult reuploaded = ingestionService.reuploadAndIngest(
             knowledgeBase.id(), docId, "tenant-reupload", file2,
             40, 5, true, Map.of("version", "2"));
-    
+
     assertThat(reuploaded.ingestion().status()).isEqualTo(DocumentIngestionStatus.READY);
     assertThat(reuploaded.ingestion().documentId()).isEqualTo(docId);
     assertThat(reuploaded.document().id()).isEqualTo(docId);
     assertThat(reuploaded.chunks()).isNotEmpty();
-    
-    // Verify old chunks are gone and new chunks are different
+
+    // Verify old chunks are replaced by new ones
     List<DocumentChunk> allChunks = knowledgeBaseService.listChunks(docId);
     assertThat(allChunks).hasSize(reuploaded.chunks().size());
     assertThat(allChunks)
             .extracting(DocumentChunk::content)
             .anyMatch(content -> content.contains("Version 2"));
+    assertThat(allChunks)
+            .extracting(DocumentChunk::content)
+            .noneMatch(content -> content.contains("Version 1"));
 }
 ```
 
 - [ ] **Step 2: Run test**
 
-Run: `./mvnw test -pl . -Dtest=DocumentIngestionServiceTests#reuploadTextDocumentReplacesChunks -Dspring.profiles.active=test`
+```bash
+./mvnw test -pl . -Dtest=DocumentIngestionServiceTests#reuploadTextDocumentReplacesChunks -Dspring.profiles.active=test
+```
 
 Expected: PASS
 
@@ -564,19 +553,24 @@ git commit -m "test: add reupload integration test"
 
 ### Task 10: Build and verify end-to-end
 
-- [ ] **Step 1: Build the backend**
+- [ ] **Step 1: Build backend**
 
-Run: `./mvnw compile -q`
+```bash
+./mvnw compile -q
+```
+
 Expected: BUILD SUCCESS
 
 - [ ] **Step 2: Run all tests**
 
-Run: `./mvnw test`
-Expected: All tests pass (including existing ones)
+```bash
+./mvnw test
+```
+
+Expected: All tests pass
 
 - [ ] **Step 3: Final commit of any build/test fixes**
 
 ```bash
-git add -A
-git commit -m "chore: fix build issues from reupload implementation"
+git add -A && git commit -m "chore: fix build issues from reupload implementation"
 ```
