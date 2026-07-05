@@ -16,8 +16,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
 
+import com.example.agentbackend.rag.domain.DocumentChunk;
 import java.io.ByteArrayOutputStream;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -173,6 +176,45 @@ class DocumentIngestionServiceTests {
         assertThat(result.chunks()).isEmpty();
         assertThat(ingestionService.getIngestion(result.ingestion().id()).status())
                 .isEqualTo(DocumentIngestionStatus.FAILED);
+    }
+
+    @Test
+    void reuploadTextDocumentReplacesChunks() {
+        KnowledgeBase knowledgeBase = knowledgeBaseService.createKnowledgeBase(
+                "tenant-reupload", "Reupload KB", "Testing reupload", Map.of());
+
+        MockMultipartFile file1 = new MockMultipartFile(
+                "file", "policy-v1.md", "text/markdown",
+                "## Version 1\nOriginal policy content.".getBytes());
+        DocumentIngestionResult first = ingestionService.uploadAndIngest(
+                knowledgeBase.id(), "tenant-reupload", "Return Policy", file1,
+                40, 5, true, Map.of("version", "1"));
+
+        UUID docId = first.document().id();
+        assertThat(first.chunks()).isNotEmpty();
+
+        MockMultipartFile file2 = new MockMultipartFile(
+                "file", "policy-v2.md", "text/markdown",
+                "## Version 2\nUpdated policy.\n\n## New Section\nExtended coverage.".getBytes());
+        DocumentIngestionResult reuploaded = ingestionService.reuploadAndIngest(
+                knowledgeBase.id(), docId, "tenant-reupload", file2,
+                40, 5, true, Map.of("version", "2"));
+
+        assertThat(reuploaded.ingestion().status())
+                .isEqualTo(DocumentIngestionStatus.READY);
+        assertThat(reuploaded.ingestion().documentId()).isEqualTo(docId);
+        assertThat(reuploaded.document().id()).isEqualTo(docId);
+        assertThat(reuploaded.chunks()).isNotEmpty();
+
+        // Verify old chunks are replaced by new ones
+        List<DocumentChunk> allChunks = knowledgeBaseService.listChunks(docId);
+        assertThat(allChunks).hasSize(reuploaded.chunks().size());
+        assertThat(allChunks)
+                .extracting(DocumentChunk::content)
+                .anyMatch(content -> content.contains("Updated policy"));
+        assertThat(allChunks)
+                .extracting(DocumentChunk::content)
+                .noneMatch(content -> content.contains("Original policy content"));
     }
 
     private byte[] pdfBytes(String text) throws Exception {

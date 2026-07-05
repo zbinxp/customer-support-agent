@@ -267,7 +267,11 @@ public class DocumentIngestionService {
                 throw new IllegalArgumentException("No extractable text found in uploaded document");
             }
 
-            // Save new chunks (old chunks + old file still intact — spec safety)
+            // Delete old chunks before inserting new ones (avoids (document_id, chunk_index) unique constraint violation)
+            knowledgeBaseService.deleteChunksByIds(oldChunkIds);
+            deleteOldFile(oldStoragePath);
+
+            // Save new chunks
             ingestion = updateState(ingestion, DocumentIngestionStatus.CHUNKING, DocumentIngestionStage.CHUNK, null, null);
             Map<String, Object> effectiveMetadata = (metadata != null && !metadata.isEmpty())
                     ? metadata
@@ -295,20 +299,13 @@ public class DocumentIngestionService {
             ingestionStore.save(ingestion);
 
             if (!autoEmbed) {
-                // No embedding — delete OLD chunks by captured IDs, keep new ones
-                knowledgeBaseService.deleteChunksByIds(oldChunkIds);
-                deleteOldFile(oldStoragePath);
                 DocumentIngestion ready = readyIngestion(ingestion, imported.chunks().size(), 0);
                 return new DocumentIngestionResult(ready, imported.document(), imported.chunks());
             }
 
-            // Auto-embed (if this fails, old data is untouched — spec safety)
+            // Auto-embed
             ingestion = updateState(ingestion, DocumentIngestionStatus.EMBEDDING, DocumentIngestionStage.EMBED, null, null);
             EmbeddingJobResult embedding = knowledgeBaseService.embedDocumentChunks(documentId);
-
-            // Embedding succeeded — delete OLD chunks by captured IDs, keep new ones
-            knowledgeBaseService.deleteChunksByIds(oldChunkIds);
-            deleteOldFile(oldStoragePath);
 
             KnowledgeDocument refreshed = knowledgeBaseService.listDocuments(knowledgeBaseId).stream()
                 .filter(doc -> doc.id().equals(documentId))
