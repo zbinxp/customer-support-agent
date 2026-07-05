@@ -45,17 +45,21 @@ Content-Type: multipart/form-data
 
 ### 实现逻辑 (`DocumentIngestionService.reuploadAndIngest()`)
 
-采用"先建后删"策略，确保任何步骤失败都不会损坏原有文档：
+采用"先建后删"策略，确保任何步骤失败都不会损坏原有文档。核心思路是重用现有 `uploadAndIngest()` 的内部步骤（文本提取、分块、向量化），但在保存新数据之前先创建 `DocumentIngestion` 记录：
 
 1. 校验 `documentId` 存在且属于指定的 `knowledgeBaseId`
 2. 查询该文档最新一次成功 ingestion 的 `storagePath`（从 `document_ingestion` 表获取，按 `created_at` 降序取最新一条）
-3. 保存新文件到存储（若失败 → 原文档不受影响）
-4. 提取文本（若失败 → 删除新文件，返回错误）
-5. 分块并保存新 chunks 到 DB（若失败 → 删除新文件，返回错误。此时旧 chunks 和旧文件仍完整保留）
-6. 若 `autoEmbed=true`，为新 chunks 生成向量（若失败 → chunks 保持 `PENDING` 状态，用户可通过现有"Embed Chunks"功能补做。不会破坏已有数据）
-7. **此时新数据全部就绪，开始清理旧数据：** 删除旧文件存储 → 删除旧 chunks（`DELETE FROM document_chunk WHERE document_id = ?`）
-8. 更新 `knowledge_document` 的 `updated_at` 时间戳
-9. 返回 `DocumentIngestionResult`
+3. **创建新的 `DocumentIngestion` 记录**（`document_id` 指向已有文档），状态 `UPLOADING`。新的 ingestion ID 将用于步骤 4 的文件存储路径
+4. 保存新文件到存储（若失败 → 更新 ingestion 为 `FAILED`，原文档不受影响）
+5. 提取文本（若失败 → 删除新文件，更新 ingestion 为 `FAILED`，返回错误）
+6. 分块并保存新 chunks 到 DB。更新 ingestion 状态（若失败 → 删除新文件，更新 ingestion 为 `FAILED`。此时旧 chunks 和旧文件仍完整保留）
+7. 若 `autoEmbed=true`，为新 chunks 生成向量。更新 ingestion 状态（若失败 → chunks 保持 `PENDING` 状态，用户可通过现有"Embed Chunks"功能补做。不会破坏已有数据）
+8. **此时新数据全部就绪，开始清理旧数据：** 删除旧文件存储 → 删除旧 chunks（`DELETE FROM document_chunk WHERE document_id = ?`）
+9. 更新 `knowledge_document` 的 `updated_at` 时间戳
+10. 标记 ingestion 为 `READY`
+11. 返回 `DocumentIngestionResult`（包含新 ingestion 记录、文档信息和 chunks）
+
+**总结：** 步骤 4-7 失败 → 原文档完全不受影响。步骤 8 开始清理旧数据时，新数据已就绪，服务不会出现无数据状态。
 
 **总结：** 步骤 3-6 失败 → 原文档完全不受影响。步骤 7 开始清理旧数据时，新数据已就绪，服务不会出现无数据状态。
 
@@ -66,15 +70,16 @@ Content-Type: multipart/form-data
 - 文件系统实际路径：`rootDirectory/{tenantId}/{knowledgeBaseId}/{ingestionId}/{originalFileName}`
 - `StoredDocumentFile` 已有 `path`（`java.nio.file.Path`）和 `storageUri` 字段，可直接用于文件删除
 
-### 新增 Store 方法
+### 新增 / 重用的 Store 方法
 
 | Store | 方法 | SQL / 说明 |
 |-------|------|-----------|
-| `JdbcDocumentChunkStore` | `deleteByDocumentId(documentId)` | `DELETE FROM document_chunk WHERE document_id = ?` |
-| `JdbcKnowledgeDocumentStore` | `findById(id)` | `SELECT ... FROM knowledge_document WHERE id = ?`（已存在，确认可用） |
-| `JdbcKnowledgeDocumentStore` | `updateTimestamp(documentId)` | `UPDATE knowledge_document SET updated_at = NOW() WHERE id = ?` |
-| `JdbcDocumentIngestionStore` | `findByDocumentId(documentId)` | `SELECT ... FROM document_ingestion WHERE document_id = ? ORDER BY created_at DESC` → 取最新一条获取 `storagePath` |
-| `DocumentFileStorage` | `delete(StoredDocumentFile)` | 通过 `StoredDocumentFile.path` 删除文件系统上的文件 |
+| `JdbcDocumentChunkStore` | **新增** `deleteByDocumentId(documentId)` | `DELETE FROM document_chunk WHERE document_id = ?` |
+| `JdbcKnowledgeDocumentStore` | **已存在** `findById(id)` | `SELECT ... FROM knowledge_document WHERE id = ?` |
+| `JdbcKnowledgeDocumentStore` | **新增** `updateTimestamp(documentId)` | `UPDATE knowledge_document SET updated_at = NOW() WHERE id = ?` |
+| `JdbcDocumentIngestionStore` | **已存在** `save(ingestion)` | 创建新的 ingestion 记录（reused from existing pattern） |
+| `JdbcDocumentIngestionStore` | **新增** `findByDocumentId(documentId)` | `SELECT ... FROM document_ingestion WHERE document_id = ? ORDER BY created_at DESC` → 取最新一条获取旧文件的 `storagePath` |
+| `DocumentFileStorage` | **新增** `delete(StoredDocumentFile)` | 通过 `StoredDocumentFile.path` 删除文件系统上的文件 |
 
 ### 涉及文件
 
