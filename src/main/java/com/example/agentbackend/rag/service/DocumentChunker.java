@@ -22,15 +22,25 @@ public class DocumentChunker {
             throw new IllegalArgumentException("overlap must be greater than or equal to 0 and smaller than chunkSize");
         }
 
+        System.out.println("[chunker] content.length=" + content.length() + " chunkSize=" + chunkSize + " overlap=" + overlap);
+
         List<Section> sections = parseSections(content);
         List<ChunkDraft> chunks = new ArrayList<>();
+        int safetyLimit = (content.length() / Math.max(1, chunkSize - overlap)) + sections.size() + 100;
         for (Section section : sections) {
             String normalized = normalizeWhitespace(section.content());
             int start = 0;
-            while (start < normalized.length()) {
+            int iterations = 0;
+            while (start < normalized.length() && iterations < safetyLimit) {
+                iterations++;
                 int end = Math.min(normalized.length(), start + chunkSize);
                 if (end < normalized.length()) {
+                    int prevEnd = end;
                     end = moveEndToWordBoundary(normalized, start, end);
+                    if (end <= start) {
+                        System.out.println("[chunker] WARN moveEndToWordBoundary returned " + end + " <= start " + start + " for section '" + section.title() + "', falling back");
+                        end = prevEnd;
+                    }
                 }
                 String chunkText = normalized.substring(start, end).trim();
                 if (!chunkText.isBlank()) {
@@ -39,7 +49,12 @@ public class DocumentChunker {
                 if (end >= normalized.length()) {
                     break;
                 }
-                start = Math.max(0, end - overlap);
+                int nextStart = Math.max(0, end - overlap);
+                if (nextStart <= start && end > start) {
+                    System.out.println("[chunker] WARN nextStart=" + nextStart + " <= start=" + start + " end=" + end + " len=" + normalized.length());
+                    nextStart = end;
+                }
+                start = nextStart;
             }
         }
         return chunks;

@@ -24,11 +24,15 @@ import type {
   ToolExecutionResult
 } from './types';
 
+// In development, axios needs to call the Spring Boot backend directly.
+// Vite's proxy (port 5173/5174) has issues with multipart through WSL.
+//
+// To use Vite's proxy instead, set this to '' and ensure VITE_BACKEND_TARGET
+// in vite.config.ts points at the backend.
+const API_BASE = 'http://localhost:8081';
+
 const http = axios.create({
-  baseURL: '',
-  headers: {
-    'Content-Type': 'application/json'
-  }
+  baseURL: API_BASE
 });
 
 export async function getHealth(): Promise<HealthResponse> {
@@ -157,8 +161,7 @@ export async function uploadKnowledgeDocument(
 
   const response = await http.post<DocumentIngestionResult>(
     `/api/knowledge-bases/${knowledgeBaseId}/documents/uploads`,
-    formData,
-    { headers: { 'Content-Type': 'multipart/form-data' } }
+    formData
   );
   return response.data;
 }

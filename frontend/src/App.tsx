@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { NavLink, Route, Routes } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
@@ -804,7 +804,6 @@ function KnowledgeBasePage() {
       }
       documentsQuery.refetch();
       ingestionsQuery.refetch();
-      chunksQuery.refetch();
     }
   });
 
@@ -1200,9 +1199,22 @@ function ChunkList({
   selectedDocumentId: string;
   onAddEvalCase: (chunk: DocumentChunk) => void;
 }) {
+  const [page, setPage] = useState(0);
+  const pageSize = 25;
+  const totalPages = Math.max(1, Math.ceil(chunks.length / pageSize));
+  const currentPage = Math.min(page, totalPages - 1);
+  const visibleChunks = chunks.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
+
+  useEffect(() => {
+    setPage(0);
+  }, [selectedDocumentId]);
+
   return (
     <div className="chunkListCard">
-      <div className="resultTitle">DocumentChunk List</div>
+      <div className="chunkListHeader">
+        <div className="resultTitle" style={{ marginBottom: 0 }}>DocumentChunks</div>
+        {chunks.length > 0 && <span className="chunkCount">{chunks.length} chunks</span>}
+      </div>
       {!selectedDocumentId ? (
         <div className="emptyState">Select a document to expand its chunks.</div>
       ) : loading ? (
@@ -1210,28 +1222,41 @@ function ChunkList({
       ) : chunks.length === 0 ? (
         <div className="emptyState">This document does not have chunks yet.</div>
       ) : (
-        <div className="chunkTable">
-          <div className="chunkHeader">
-            <span>Index</span>
-            <span>Section</span>
-            <span>Tokens</span>
-            <span>Embedding</span>
-            <span>Preview</span>
-            <span>Eval</span>
+        <>
+          <div className="chunkTable">
+            <div className="chunkHeader">
+              <span>Index</span>
+              <span>Section</span>
+              <span>Tokens</span>
+              <span>Embedding</span>
+              <span>Preview</span>
+              <span>Eval</span>
+            </div>
+            {visibleChunks.map((chunk) => (
+              <div className="chunkRow" key={chunk.id}>
+                <code>#{chunk.chunkIndex}</code>
+                <strong>{chunk.sectionTitle || 'Untitled'}</strong>
+                <span>{chunk.tokenCount}</span>
+                <StatusBadge status={chunk.embeddingStatus} />
+                <p>{previewText(chunk.content)}</p>
+                <button className="compactButton" onClick={() => onAddEvalCase(chunk)}>
+                  Add
+                </button>
+              </div>
+            ))}
           </div>
-          {chunks.map((chunk) => (
-            <div className="chunkRow" key={chunk.id}>
-              <code>#{chunk.chunkIndex}</code>
-              <strong>{chunk.sectionTitle || 'Untitled'}</strong>
-              <span>{chunk.tokenCount}</span>
-              <StatusBadge status={chunk.embeddingStatus} />
-              <p>{previewText(chunk.content)}</p>
-              <button className="secondaryButton compactButton" onClick={() => onAddEvalCase(chunk)}>
-                Add
+          {totalPages > 1 && (
+            <div className="pagination">
+              <button disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
+                ← Prev
+              </button>
+              <span>{currentPage + 1} / {totalPages}</span>
+              <button disabled={currentPage >= totalPages - 1} onClick={() => setPage(currentPage + 1)}>
+                Next →
               </button>
             </div>
-          ))}
-        </div>
+          )}
+        </>
       )}
     </div>
   );

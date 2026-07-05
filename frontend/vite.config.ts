@@ -13,8 +13,16 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': backendTarget,
-      '/actuator': backendTarget
+      '/api': {
+        target: backendTarget,
+        changeOrigin: true,
+        secure: false
+      },
+      '/actuator': {
+        target: backendTarget,
+        changeOrigin: true,
+        secure: false
+      }
     }
   }
 });

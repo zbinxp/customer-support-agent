@@ -70,6 +70,16 @@
 			<version>5.4.1</version>
 		</dependency>
 
+		<!-- Devtools: enables LiveReload and automatic restart when
+		     classpath contents (target/classes) change via spring-boot:run.
+		     Marked optional so it is excluded from the production JAR. -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-devtools</artifactId>
+			<scope>runtime</scope>
+			<optional>true</optional>
+		</dependency>
+
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-actuator-test</artifactId>

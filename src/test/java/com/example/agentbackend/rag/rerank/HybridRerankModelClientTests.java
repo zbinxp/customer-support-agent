@@ -16,6 +16,83 @@ class HybridRerankModelClientTests {
     private final HybridRerankModelClient reranker = new HybridRerankModelClient();
 
     @Test
+    void cjkContentGeneratesBigramTermsAndNonZeroOverlap() {
+        DocumentChunk freshReturnRelevant = chunk(
+                "生鲜退换货规则",
+                "如果您购买的生鲜产品在配送后发现有质量问题，请在24小时内联系客服办理退换货。生鲜类商品不支持无理由退货。",
+                Map.of()
+        );
+        DocumentChunk electronicsReturn = chunk(
+                "电子产品退换货规定",
+                "电子产品自购买之日起7日内出现性能故障，可联系客服办理退货。",
+                Map.of()
+        );
+        DocumentChunk freshReturnTitleOnly = chunk(
+                "生鲜退换货规则",
+                "",
+                Map.of()
+        );
+
+        List<RerankResult> results = reranker.rerank(new RerankRequest(
+                "生鲜产品如何退货",
+                "生鲜产品如何退货",
+                List.of(
+                        new RerankCandidate(electronicsReturn, 0.80),
+                        new RerankCandidate(freshReturnRelevant, 0.75),
+                        new RerankCandidate(freshReturnTitleOnly, 0.82)
+                )
+        ));
+
+        // The content-rich fresh return chunk should have keyword overlap > 0
+        assertThat(results.get(0).keywordOverlap()).isGreaterThan(0);
+        assertThat(results.get(0).titleBoost()).isGreaterThan(0);
+        // The best match (content-rich + high keyword overlap) should be ranked first
+        assertThat(results.get(0).chunk()).isEqualTo(freshReturnRelevant);
+    }
+
+    @Test
+    void cjkMixWithEnglishRewrittenQueryProducesNonZeroOverlap() {
+        DocumentChunk contentRich = chunk(
+                "生鲜退换货规则",
+                "如果您购买的生鲜产品在配送后发现有质量问题，请在24小时内联系客服办理退换货。生鲜类商品不支持无理由退货。",
+                Map.of("sourceType", "MARKDOWN")
+        );
+        DocumentChunk differentTopic = chunk(
+                "非生鲜商品退换货规则",
+                "非生鲜商品（如电子产品、日用品）自购买之日起7日内出现质量问题，可联系客服办理退货。",
+                Map.of("sourceType", "MARKDOWN")
+        );
+        DocumentChunk emptyContent = chunk(
+                "生鲜退换货规则",
+                "",
+                Map.of("sourceType", "MARKDOWN")
+        );
+
+        List<RerankResult> results = reranker.rerank(new RerankRequest(
+                "生鲜产品如何退货",             // originalQuery (Chinese)
+                "fresh produce return policy",  // rewrittenQuery (English)
+                List.of(
+                        new RerankCandidate(emptyContent, 0.82),
+                        new RerankCandidate(contentRich, 0.75),
+                        new RerankCandidate(differentTopic, 0.78)
+                )
+        ));
+
+        // Content-rich chunk should have keyword overlap from original Chinese query
+        assertThat(results.get(0).keywordOverlap()).isGreaterThan(0);
+        assertThat(results.get(0).titleBoost()).isGreaterThan(0);
+        // Empty-content chunk should have 0 keyword overlap but non-zero title boost
+        RerankResult emptyResult = results.stream()
+                .filter(r -> r.chunk().content().isEmpty())
+                .findFirst().orElseThrow();
+        assertThat(emptyResult.keywordOverlap()).isEqualTo(0);
+        assertThat(emptyResult.titleBoost()).isGreaterThan(0);
+        assertThat(emptyResult.metadataBoost()).isEqualTo(0.3);
+        // The content-rich fresh-return chunk should rank first
+        assertThat(results.get(0).chunk()).isEqualTo(contentRich);
+    }
+
+    @Test
     void combinesVectorKeywordTitleAndMetadataSignals() {
         DocumentChunk strongBusinessMatch = chunk(
                 "Refund Policy",
