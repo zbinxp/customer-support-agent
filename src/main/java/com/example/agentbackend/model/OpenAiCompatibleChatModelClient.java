@@ -3,7 +3,7 @@ package com.example.agentbackend.model;
 import com.example.agentbackend.domain.Message;
 import com.example.agentbackend.domain.ModelUsage;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -17,10 +17,10 @@ import java.util.List;
 import java.util.Locale;
 
 @Component
-@ConditionalOnProperty(
-        name = "agent.model.chat.provider",
-        havingValue = "openai-compatible",
-        matchIfMissing = false
+@ConditionalOnExpression(
+        "'${agent.model.chat.provider:deepseek}'.equals('deepseek') " +
+        "|| '${agent.model.chat.provider}'.equals('openai-compatible') " +
+        "|| '${agent.model.chat.provider}'.equals('ollama')"
 )
 public class OpenAiCompatibleChatModelClient implements ModelClient {
 
