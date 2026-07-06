@@ -54,7 +54,7 @@ export default function EvalDatasetDetail({ datasetId, tenantId, onBack }: { dat
         </button>
       </div>
 
-      {subtab === 'cases' && <EvalCaseList datasetId={datasetId} />}
+      {subtab === 'cases' && <EvalCaseList datasetId={datasetId} tenantId={tenantId} />}
 
       {subtab === 'run' && (
         <EvalRunConfig datasetId={datasetId} tenantId={tenantId} casesCount={(casesQuery.data ?? []).length} />

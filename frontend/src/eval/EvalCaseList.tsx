@@ -15,7 +15,7 @@ import type { EvalCase } from '../types';
 
 const PAGE_SIZE = 25;
 
-export default function EvalCaseList({ datasetId }: { datasetId: string }) {
+export default function EvalCaseList({ datasetId, tenantId }: { datasetId: string; tenantId?: string }) {
   const [page, setPage] = useState(0);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ question: '', expectedDocumentId: '', expectedChunkIndex: '', goldenAnswer: '' });
@@ -87,8 +87,9 @@ export default function EvalCaseList({ datasetId }: { datasetId: string }) {
   });
 
   const kbQuery = useQuery({
-    queryKey: ['knowledge-bases', 'default-tenant'],
-    queryFn: () => listKnowledgeBases('default-tenant'),
+    queryKey: ['knowledge-bases', tenantId],
+    queryFn: () => listKnowledgeBases(tenantId ?? 'default-tenant'),
+    enabled: !!tenantId,
   });
   const docsQuery = useQuery({
     queryKey: ['knowledge-documents-for-gen', genKbId],
