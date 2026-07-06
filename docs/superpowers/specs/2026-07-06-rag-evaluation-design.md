@@ -129,6 +129,7 @@ Eval references KnowledgeBase through `knowledge_base_ids[]` (array, no FK) to m
 | PUT | `/api/eval/datasets/{id}/cases/{caseId}` | Update a case |
 | DELETE | `/api/eval/datasets/{id}/cases/{caseId}` | Delete single case |
 | POST | `/api/eval/datasets/{id}/cases/bulk` | Bulk import — replaces ALL cases in dataset with provided list |
+| POST | `/api/eval/datasets/{id}/generate` | Auto-generate cases from KB documents |
 | POST | `/api/eval/datasets/{id}/runs` | Start a new eval run |
 | GET | `/api/eval/runs` | List all runs (with filters) |
 | GET | `/api/eval/runs/{id}` | Get run summary + results |
@@ -187,6 +188,57 @@ Sidebar: ... | Eval | ...
   └── All Runs Tab
       └── Global run history table + compare
 ```
+
+## Building Golden Datasets
+
+Three methods to create and populate test datasets:
+
+### 1. Manual Creation (UI)
+Users add cases one-by-one in the Cases subtab:
+- Fill in question, expected doc ID, expected chunk index (optional), golden answer
+- Useful for hand-crafted edge cases and expert-labeled ground truth
+
+### 2. Bulk Import (JSON)
+Users upload a JSON file of cases (see Import/export format below). Useful for migrating existing datasets or programmatically generated cases.
+
+### 3. Auto-Generate from Knowledge Base (LLM)
+Users select a KB + documents, and the system generates synthetic cases:
+
+**Endpoint:** `POST /api/eval/datasets/{id}/generate`
+
+**Request:**
+```json
+{
+  "knowledgeBaseId": "uuid",
+  "documentIds": ["uuid1", "uuid2"],
+  "countPerDocument": 3,
+  "generateAnswers": true
+}
+```
+
+**Flow:**
+1. Backend reads the selected documents and their chunks
+2. For each chunk, calls DeepSeek with a prompt:
+   ```
+   Given the following document chunk, generate a realistic user question
+   that would be answered by this content. Also generate the expected answer.
+
+   Chunk: {chunk_content}
+   Section: {section_title}
+
+   Respond JSON:
+   {"question": "...", "goldenAnswer": "..."}
+   ```
+3. Creates `eval_case` records with:
+   - `question` = generated question
+   - `expected_document_id` = the chunk's document ID
+   - `expected_chunk_index` = the chunk's index
+   - `golden_answer` = generated answer (if `generateAnswers: true`)
+4. Returns the count of generated cases
+
+**UI:** In the Cases subtab, a "Generate from KB" button opens a dialog:
+- Select KB → select documents → set count per doc → toggle "Generate golden answers"
+- After generation, cases appear in the list and can be reviewed/edited/deleted before running eval
 
 ## Eval Run Flow
 
