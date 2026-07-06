@@ -28,7 +28,6 @@ Four new database tables, all prefixed `eval_`:
 | name | VARCHAR(255) | Human-readable name, e.g. "Support FAQ V2" |
 | description | TEXT | |
 | tenant_id | VARCHAR(100) | |
-| tags | TEXT[] | Filterable labels |
 | created_at | TIMESTAMP | |
 | updated_at | TIMESTAMP | |
 
@@ -39,11 +38,9 @@ Four new database tables, all prefixed `eval_`:
 | id | UUID | PK |
 | dataset_id | UUID | FK → eval_dataset(id) ON DELETE CASCADE |
 | question | TEXT | User query |
-| expected_document_id | UUID | Optional — for retrieval eval |
+| expected_document_id | UUID | Optional — references knowledge_document.id (no FK) |
 | expected_chunk_index | INT | Optional |
-| golden_answer | TEXT | Ground truth answer for generation eval |
-| metadata | JSONB | |
-| sort_order | INT | Display ordering |
+| golden_answer | TEXT | Ground truth answer for generation eval; used for offline comparison, NOT as LLM Judge input |
 | created_at | TIMESTAMP | |
 | updated_at | TIMESTAMP | |
 
@@ -55,9 +52,9 @@ Four new database tables, all prefixed `eval_`:
 | dataset_id | UUID | FK → eval_dataset(id) |
 | tenant_id | VARCHAR(100) | |
 | name | VARCHAR(255) | e.g. "After chunk_size=150 change" |
-| knowledge_base_ids | UUID[] | Array — empty means generation-only eval |
-| status | VARCHAR(20) | PENDING / RUNNING / COMPLETED / FAILED |
-| config | JSONB | topK, chunkSize, overlap, evalMode, etc. |
+| knowledge_base_ids | UUID[] | Array of KB UUIDs. Empty array = retrieval is impossible — only "Generation Only" mode is available (requires golden_answer to be set on each case) |
+| status | VARCHAR(20) | PENDING / RUNNING / COMPLETED / FAILED / CANCELLED |
+| config | JSONB | topK, evalMode (RETRIEVAL_ONLY / GENERATION_ONLY / RETRIEVAL_PLUS_GENERATION) |
 | metrics | JSONB | Aggregated: top1HitRate, topKHitRate, mrr, ndcg, avgFaithfulness, avgRelevance |
 | total_cases | INT | |
 | passed_cases | INT | |
@@ -82,9 +79,10 @@ Four new database tables, all prefixed `eval_`:
 | ndcg | DOUBLE | NDCG@K with binary relevance |
 | recall_at_k | DOUBLE | |
 | generated_answer | TEXT | LLM answer from retrieved context (Generation mode) |
-| faithfulness_score | DOUBLE | 1-5 from LLM Judge |
-| answer_relevance_score | DOUBLE | 1-5 from LLM Judge |
+| faithfulness_score | DOUBLE | 1-5 from LLM Judge (NULL in RETRIEVAL_ONLY mode) |
+| answer_relevance_score | DOUBLE | 1-5 from LLM Judge (NULL in RETRIEVAL_ONLY mode) |
 | judge_reasoning | TEXT | LLM Judge's rationale |
+| error_message | TEXT | If this case failed, reason for failure |
 | latency_ms | BIGINT | |
 | created_at | TIMESTAMP | |
 
@@ -126,12 +124,17 @@ Eval references KnowledgeBase through `knowledge_base_ids[]` (array, no FK) to m
 | GET | `/api/eval/datasets/{id}` | Get dataset with cases |
 | PUT | `/api/eval/datasets/{id}` | Update dataset metadata |
 | DELETE | `/api/eval/datasets/{id}` | Delete dataset (cascade cases) |
-| POST | `/api/eval/datasets/{id}/cases` | Bulk upsert cases |
+| GET | `/api/eval/datasets/{id}/cases` | List cases in dataset |
+| POST | `/api/eval/datasets/{id}/cases` | Create a new case |
+| PUT | `/api/eval/datasets/{id}/cases/{caseId}` | Update a case |
 | DELETE | `/api/eval/datasets/{id}/cases/{caseId}` | Delete single case |
+| POST | `/api/eval/datasets/{id}/cases/bulk` | Bulk import — replaces ALL cases in dataset with provided list |
 | POST | `/api/eval/datasets/{id}/runs` | Start a new eval run |
 | GET | `/api/eval/runs` | List all runs (with filters) |
 | GET | `/api/eval/runs/{id}` | Get run summary + results |
 | GET | `/api/eval/runs/{id}/results` | Get per-case results |
+| POST | `/api/eval/runs/{id}/cancel` | Cancel a running run |
+| DELETE | `/api/eval/runs/{id}` | Delete a run |
 | POST | `/api/eval/runs/compare` | Compare two or more runs |
 
 ### Frontend Components
@@ -159,7 +162,7 @@ Eval references KnowledgeBase through `knowledge_base_ids[]` (array, no FK) to m
 getEvalDatasets, createEvalDataset, getEvalDataset, updateEvalDataset, deleteEvalDataset
 getEvalCases, createEvalCase, updateEvalCase, deleteEvalCase, bulkImportEvalCases
 startEvalRun, getEvalRun, listEvalRuns, getEvalRunResults
-compareEvalRuns
+compareEvalRuns, deleteEvalRun
 ```
 
 ### Navigation Structure
@@ -176,8 +179,8 @@ Sidebar: ... | Eval | ...
   │       │   └── Export JSON
   │       ├── Run Eval subtab
   │       │   ├── KB selector (multi-select)
-  │       │   ├── Parameter config (topK, chunkSize, overlap)
-  │       │   ├── Mode toggle (Retrieval / Retrieval+Generation)
+  │       │   ├── Parameter config (topK, run name)
+  │       │   ├── Mode selector (Retrieval Only / Retrieval+Generation / Generation Only)
   │       │   └── Run button → progress → results
   │       └── History subtab
   │           └── Run list for this dataset
@@ -188,34 +191,123 @@ Sidebar: ... | Eval | ...
 ## Eval Run Flow
 
 1. User selects a dataset, switches to "Run Eval" subtab
-2. Configures: KBs, topK, chunk/overlap, Retrieval Only vs Retrieval+Generation
+2. Configures: KBs (multi-select), topK, name (optional label for this run), mode
+   - **Modes:** RETRIEVAL_ONLY / RETRIEVAL_PLUS_GENERATION / GENERATION_ONLY
+   - If no KBs selected: RETRIEVAL modes auto-disabled; only GENERATION_ONLY is available
+   - chunk size/overlap are NOT configurable at run time — chunks are already stored at ingestion time
 3. Clicks "Run Eval"
 4. Backend creates an `eval_run` record (status=PENDING)
-5. For each case in the dataset:
-   a. Calls `KnowledgeBaseService.searchWithTrace()` for retrieval
-   b. Computes retrieval metrics (top1Hit, topKHit, MRR, NDCG, Recall)
-   c. If Generation mode: uses retrieved chunks + golden answer to build prompt, calls LLM Judge via DeepSeek
-   d. Parses structured JSON response for faithfulness/relevance scores
-   e. Saves `eval_case_result`
+5. For each case in the dataset (sequentially, to control cost):
+   a. If KBs are selected: calls `KnowledgeBaseService.searchWithTrace()` for retrieval
+   b. Computes retrieval metrics: top1Hit, topKHit, MRR, NDCG, Recall@K
+      - **Hit criterion:** A chunk is a "hit" if its document_id matches expected_document_id.
+        If expected_chunk_index is also set, the chunk_index must match too.
+      - top1Hit = true if the top-1 result meets the criterion
+      - topKHit = true if any result in the top-K meets the criterion
+      - MRR = 1/rank of the first result meeting the criterion (0 if none)
+      - NDCG = computed with binary relevance (1 = chunk meets criterion, 0 = doesn't)
+      - Recall@K = same as topKHit for single-relevant-chunk cases; reserved for future multi-relevance
+   c. If generation mode:
+      - RETRIEVAL_PLUS_GENERATION: retrieved chunks provide context. Calls LLM Judge for
+        faithfulness (query + chunks + generated answer) and relevance (query + generated answer).
+      - GENERATION_ONLY: no retrieval context exists. Only answer relevance is scored,
+        based on the LLM's inherent knowledge. Faithfulness is stored as NULL.
+   d. Saves `eval_case_result`
 6. Updates run status to COMPLETED with aggregated metrics
 7. Frontend polls or receives results, displays summary + per-case breakdown
+
+**Concurrency:** A new run is rejected (400) if a RUNNING run already exists for the same dataset. Completed, Failed, or Cancelled runs do not block new runs.
+
+**Cancellation:** A POST `/api/eval/runs/{id}/cancel` endpoint sets status to CANCELLED. The backend checks this flag between cases and stops processing if set.
+
+**Failure handling:**
+- If a single case fails (search timeout, judge API error, unparseable JSON), the case is **skipped** with an `error_message` saved. The run continues.
+- The judge API call has **up to 2 automatic retries** with 1s backoff before marking the case as failed.
+- If ALL cases fail, the run status is set to FAILED.
+- A failed case does not contribute to aggregated metrics (denominator = total_cases - failed_cases).
+
+**Pagination:** List endpoints (`GET /api/eval/datasets`, `GET /api/eval/runs`, `GET /api/eval/datasets/{id}/cases`) accept standard query params: `page` (0-based, default 0), `size` (default 20), `sort` (field name with optional `,asc`/`,desc`). The runs endpoint additionally filters by `dataset_id`, `status`, `from`/`to` date range.
+
+**Import/export format:** Case export is a JSON array of case objects. Import accepts the same format and replaces ALL cases in the dataset:
+
+```json
+[
+  {
+    "question": "Where is my package?",
+    "expectedDocumentId": "uuid-here",
+    "expectedChunkIndex": 2,
+    "goldenAnswer": "Your package is currently in transit..."
+  }
+]
+```
 
 ## LLM Judge
 
 **Model:** Existing DeepSeek integration (`OpenAiCompatibleChatModelClient`)
-**Output format:** Structured JSON via prompt instruction (not tool-call, to keep it simple):
+**Method:** Two separate judge calls per case (one for faithfulness, one for relevance), to avoid prompt mixing.
 
-```json
+### Faithfulness Evaluation
+
+The judge receives: **query** + **retrieved chunks** + **generated answer**.
+
+```
+You are an expert RAG evaluator. Score how well the generated answer
+is grounded in the retrieved context.
+
+## Query
+{question}
+
+## Retrieved Context (chunks)
+{retrieved_chunks}
+
+## Generated Answer
+{generated_answer}
+
+Rate 1-5:
+1 = Major hallucination — claims not supported by any retrieved chunk
+2 = Partial hallucination — some claims unsupported
+3 = Mostly grounded — minor unsupported details
+4 = Well grounded — all claims supported
+5 = Fully grounded — answer uses only and exactly the retrieved context
+
+Respond JSON:
 {
-  "faithfulness_score": 4,
-  "faithfulness_reasoning": "All claims are directly supported by the retrieved context. No hallucination detected.",
-  "answer_relevance_score": 5,
-  "relevance_reasoning": "The answer directly addresses the user's question about package tracking.",
-  "overall_score": 4.5
+  "score": 4,
+  "reasoning": "All claims are directly supported..."
 }
 ```
 
-**Scoring:** 1-5 scale (1=completely wrong, 5=perfect)
+### Answer Relevance Evaluation
+
+The judge receives: **query** + **generated answer** (no retrieved chunks, no golden answer).
+
+```
+You are an expert RAG evaluator. Score how well the generated answer
+addresses the user's question.
+
+## Query
+{question}
+
+## Generated Answer
+{generated_answer}
+
+Rate 1-5:
+1 = Completely irrelevant
+2 = Tangentially related
+3 = Partially answers the query
+4 = Mostly addresses the query
+5 = Fully and precisely answers the query
+
+Respond JSON:
+{
+  "score": 4,
+  "reasoning": "The answer directly addresses..."
+}
+```
+
+**Structured output:** Each judge call uses a prompt instructing JSON output (not tool-call). On unparseable response, retry up to 2 times. After 3 total failures for a single case, skip the case.
+
+**The golden_answer is NOT part of any judge prompt.** It is stored for offline human review and for computing exact-match / semantic-similarity metrics in future iterations.
 
 ## Comparison View
 
