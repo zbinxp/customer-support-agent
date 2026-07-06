@@ -88,7 +88,7 @@ class AgentRunControllerTests {
 
     @Test
     void streamsConversationRunEventsAsSse() throws Exception {
-        var conversation = conversationService.createConversation("tenant-a", "user-1", "SSE test");
+        var conversation = conversationService.createConversation("tenant-a", "user-1", "SSE test", null);
         SendMessageResult messageResult = conversationService.sendMessage(
                 conversation.id(),
                 "Hello from SSE test"

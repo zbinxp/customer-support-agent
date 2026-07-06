@@ -22,7 +22,7 @@ class ConversationServiceRagTests {
 
     @Test
     void sendsRagMessageWithCitations() {
-        var conversation = conversationService.createConversation("tenant-rag-day12-a", "user-1", "RAG test");
+        var conversation = conversationService.createConversation("tenant-rag-day12-a", "user-1", "RAG test", null);
         var knowledgeBase = knowledgeBaseService.createKnowledgeBase(
                 "tenant-rag-day12-a",
                 "Day 12 KB",
@@ -74,7 +74,7 @@ class ConversationServiceRagTests {
 
     @Test
     void sendsGroundedFallbackWhenNoChunksAreRetrieved() {
-        var conversation = conversationService.createConversation("tenant-rag-day12-b", "user-1", "RAG fallback");
+        var conversation = conversationService.createConversation("tenant-rag-day12-b", "user-1", "RAG fallback", null);
         var knowledgeBase = knowledgeBaseService.createKnowledgeBase(
                 "tenant-rag-day12-b",
                 "Empty KB",

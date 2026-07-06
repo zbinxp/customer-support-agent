@@ -27,7 +27,7 @@ class AgentMetricsServiceTests {
 
     @Test
     void recordsAgentRunMetrics() {
-        var conversation = conversationService.createConversation("tenant-a", "user-1", "Metrics test");
+        var conversation = conversationService.createConversation("tenant-a", "user-1", "Metrics test", null);
         conversationService.sendMessage(conversation.id(), "Hello metrics");
 
         assertThat(meterRegistry.find("agent_run_total")
