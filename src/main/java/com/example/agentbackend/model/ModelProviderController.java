@@ -31,7 +31,7 @@ public class ModelProviderController {
     @ResponseStatus(HttpStatus.CREATED)
     public ModelProvider createProvider(@Valid @RequestBody CreateRequest req) {
         return providerService.createProvider(
-            req.name(), req.providerType(), req.baseUrl(), req.apiKey(),
+            req.name(), req.capability(), req.providerType(), req.baseUrl(), req.apiKey(),
             req.modelName(), req.timeoutMs(), req.temperature(),
             req.maxTokens(), req.isDefault(), req.tenantId());
     }
@@ -43,7 +43,7 @@ public class ModelProviderController {
 
     @PutMapping("/{id}")
     public ModelProvider updateProvider(@PathVariable UUID id, @Valid @RequestBody UpdateRequest req) {
-        return providerService.updateProvider(id, req.name(), req.baseUrl(), req.apiKey(),
+        return providerService.updateProvider(id, req.name(), req.capability(), req.baseUrl(), req.apiKey(),
             req.modelName(), req.timeoutMs(), req.temperature(), req.maxTokens(), req.isDefault());
     }
 
@@ -100,11 +100,12 @@ public class ModelProviderController {
     }
 
     public record CreateRequest(
-        @NotBlank String tenantId, @NotBlank String name, @NotBlank String providerType,
-        @NotBlank String baseUrl, String apiKey, @NotBlank String modelName,
-        long timeoutMs, double temperature, int maxTokens, boolean isDefault) {}
+        @NotBlank String tenantId, @NotBlank String name, @NotBlank String capability,
+        @NotBlank String providerType, @NotBlank String baseUrl, String apiKey,
+        @NotBlank String modelName, long timeoutMs, double temperature,
+        int maxTokens, boolean isDefault) {}
 
     public record UpdateRequest(
-        String name, String baseUrl, String apiKey, String modelName,
+        String name, String capability, String baseUrl, String apiKey, String modelName,
         Long timeoutMs, Double temperature, Integer maxTokens, Boolean isDefault) {}
 }

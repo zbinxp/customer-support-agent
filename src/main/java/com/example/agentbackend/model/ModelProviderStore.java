@@ -9,6 +9,7 @@ public interface ModelProviderStore {
     Optional<ModelProvider> findById(UUID id);
     List<ModelProvider> findByTenantId(String tenantId);
     Optional<ModelProvider> findDefaultByTenantId(String tenantId);
+    Optional<ModelProvider> findDefaultByTenantIdAndCapability(String tenantId, String capability);
     void clearDefault(String tenantId);
     void deleteById(UUID id);
 }

@@ -6,6 +6,7 @@ import java.util.UUID;
 public record ModelProvider(
     UUID id,
     String name,
+    String capability,
     String providerType,
     String baseUrl,
     String apiKey,

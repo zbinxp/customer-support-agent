@@ -383,7 +383,7 @@ export async function getModelProviders(tenantId: string): Promise<ModelProvider
 }
 
 export async function createModelProvider(input: {
-  tenantId: string; name: string; providerType: string; baseUrl: string;
+  tenantId: string; name: string; capability: string; providerType: string; baseUrl: string;
   apiKey?: string; modelName: string; timeoutMs: number; temperature: number;
   maxTokens: number; isDefault: boolean;
 }): Promise<ModelProvider> {
@@ -392,7 +392,7 @@ export async function createModelProvider(input: {
 }
 
 export async function updateModelProvider(id: string, input: {
-  name?: string; baseUrl?: string; apiKey?: string; modelName?: string;
+  name?: string; capability?: string; baseUrl?: string; apiKey?: string; modelName?: string;
   timeoutMs?: number; temperature?: number; maxTokens?: number; isDefault?: boolean;
 }): Promise<ModelProvider> {
   const response = await http.put<ModelProvider>(`/api/model-providers/${id}`, input);

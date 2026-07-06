@@ -6,6 +6,12 @@ import type { ModelProvider } from '../types';
 
 const TENANT = 'tenant-a';
 
+const CAPABILITY_OPTIONS = [
+  { value: 'chat', label: 'Chat' },
+  { value: 'embedding', label: 'Embedding' },
+  { value: 'rerank', label: 'Rerank' },
+];
+
 const PROVIDER_OPTIONS = [
   { value: 'openai-compatible', label: 'OpenAI Compatible' },
   { value: 'deepseek', label: 'DeepSeek' },
@@ -20,7 +26,7 @@ const DEFAULTS: Record<string, { baseUrl: string; model: string }> = {
 
 export default function ModelProvidersPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: '', providerType: 'openai-compatible', baseUrl: '', apiKey: '', modelName: '', timeoutMs: 60000, temperature: 0.2, maxTokens: 2048, isDefault: false });
+  const [form, setForm] = useState({ name: '', capability: 'chat', providerType: 'openai-compatible', baseUrl: '', apiKey: '', modelName: '', timeoutMs: 60000, temperature: 0.2, maxTokens: 2048, isDefault: false });
   const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
   const [testProviderId, setTestProviderId] = useState<string | null>(null);
 
@@ -53,11 +59,11 @@ export default function ModelProvidersPage() {
     },
   });
 
-  const resetForm = () => setForm({ name: '', providerType: 'openai-compatible', baseUrl: '', apiKey: '', modelName: '', timeoutMs: 60000, temperature: 0.2, maxTokens: 2048, isDefault: false });
+  const resetForm = () => setForm({ name: '', capability: 'chat', providerType: 'openai-compatible', baseUrl: '', apiKey: '', modelName: '', timeoutMs: 60000, temperature: 0.2, maxTokens: 2048, isDefault: false });
 
   const startEdit = (p: ModelProvider) => {
     setEditingId(p.id);
-    setForm({ name: p.name, providerType: p.providerType, baseUrl: p.baseUrl, apiKey: p.apiKey ?? '', modelName: p.modelName, timeoutMs: p.timeoutMs, temperature: p.temperature, maxTokens: p.maxTokens, isDefault: p.isDefault });
+    setForm({ name: p.name, capability: p.capability, providerType: p.providerType, baseUrl: p.baseUrl, apiKey: p.apiKey ?? '', modelName: p.modelName, timeoutMs: p.timeoutMs, temperature: p.temperature, maxTokens: p.maxTokens, isDefault: p.isDefault });
   };
 
   const handleProviderTypeChange = (type: string) => {
@@ -82,6 +88,11 @@ export default function ModelProvidersPage() {
         </div>
         <div className="formGrid">
           <label>Name <input value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. DeepSeek V4" /></label>
+          <label>Capability
+            <select value={form.capability} onChange={e => setForm(p => ({ ...p, capability: e.target.value }))}>
+              {CAPABILITY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </label>
           <label>Type
             <select value={form.providerType} onChange={e => handleProviderTypeChange(e.target.value)}>
               {PROVIDER_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -129,7 +140,7 @@ export default function ModelProvidersPage() {
                   {p.isDefault && <span className="statusBadge badgeOk" style={{ fontSize: 10, height: 22 }}>Default</span>}
                 </div>
                 <span style={{ fontSize: 12, color: '#64748b' }}>
-                  {p.providerType} · {p.modelName} · <code style={{ fontSize: 11 }}>{p.baseUrl}</code>
+                  {p.capability} · {p.providerType} · {p.modelName} · <code style={{ fontSize: 11 }}>{p.baseUrl}</code>
                 </span>
               </div>
 

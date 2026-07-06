@@ -11,6 +11,9 @@ import com.example.agentbackend.rag.model.EmbeddingRequest;
 import com.example.agentbackend.rag.model.EmbeddingResponse;
 import com.example.agentbackend.rag.model.EmbeddingModelClient;
 import com.example.agentbackend.rag.rerank.RerankCandidate;
+import com.example.agentbackend.model.ModelProviderService;
+import com.example.agentbackend.rag.model.EmbeddingClientFactory;
+import com.example.agentbackend.rag.rerank.RerankClientFactory;
 import com.example.agentbackend.rag.rerank.RerankModelClient;
 import com.example.agentbackend.rag.rerank.RerankRequest;
 import com.example.agentbackend.rag.rerank.RerankResult;
@@ -41,6 +44,9 @@ public class KnowledgeBaseService {
     private final DocumentIngestionStore ingestionStore;
     private final DocumentChunker documentChunker;
     private final EmbeddingModelClient embeddingModelClient;
+    private final EmbeddingClientFactory embeddingClientFactory;
+    private final RerankClientFactory rerankClientFactory;
+    private final ModelProviderService modelProviderService;
     private final QueryRewriteService queryRewriteService;
     private final RerankModelClient rerankModelClient;
 
@@ -51,6 +57,9 @@ public class KnowledgeBaseService {
             DocumentIngestionStore ingestionStore,
             DocumentChunker documentChunker,
             EmbeddingModelClient embeddingModelClient,
+            EmbeddingClientFactory embeddingClientFactory,
+            RerankClientFactory rerankClientFactory,
+            ModelProviderService modelProviderService,
             QueryRewriteService queryRewriteService,
             RerankModelClient rerankModelClient
     ) {
@@ -60,8 +69,21 @@ public class KnowledgeBaseService {
         this.ingestionStore = ingestionStore;
         this.documentChunker = documentChunker;
         this.embeddingModelClient = embeddingModelClient;
+        this.embeddingClientFactory = embeddingClientFactory;
+        this.rerankClientFactory = rerankClientFactory;
+        this.modelProviderService = modelProviderService;
         this.queryRewriteService = queryRewriteService;
         this.rerankModelClient = rerankModelClient;
+    }
+
+    private EmbeddingModelClient resolveEmbeddingClient(String tenantId) {
+        var provider = modelProviderService.getDefaultByCapability(tenantId, "embedding");
+        return provider.map(p -> embeddingClientFactory.createClient(p)).orElse(embeddingModelClient);
+    }
+
+    private RerankModelClient resolveRerankClient(String tenantId) {
+        var provider = modelProviderService.getDefaultByCapability(tenantId, "rerank");
+        return provider.map(p -> rerankClientFactory.createClient(p)).orElse(rerankModelClient);
     }
 
     public KnowledgeBase createKnowledgeBase(
@@ -301,8 +323,9 @@ public class KnowledgeBaseService {
         long totalLatencyMs = 0;
         String embeddingModel = null;
 
+        var embClient = resolveEmbeddingClient(document.tenantId());
         for (DocumentChunk chunk : chunks) {
-            EmbeddingResponse response = embeddingModelClient.embed(new EmbeddingRequest(chunk.content()));
+            EmbeddingResponse response = embClient.embed(new EmbeddingRequest(chunk.content()));
             totalLatencyMs += response.latencyMs();
             embeddingModel = response.model();
             embeddedChunks.add(new DocumentChunk(
@@ -381,7 +404,7 @@ public class KnowledgeBaseService {
 
         Map<UUID, RerankCandidate> mergedCandidates = new LinkedHashMap<>();
         for (String retrievalQuery : retrievalQueries) {
-            EmbeddingResponse queryEmbedding = embeddingModelClient.embed(new EmbeddingRequest(retrievalQuery));
+            EmbeddingResponse queryEmbedding = resolveEmbeddingClient(tenantId).embed(new EmbeddingRequest(retrievalQuery));
             chunkStore.findNearestEmbedded(tenantId, knowledgeBaseId, queryEmbedding.vector(), recallLimit).stream()
                     .map(candidate -> new RerankCandidate(candidate.chunk(), candidate.retrievalScore()))
                     .forEach(candidate -> mergedCandidates.merge(
@@ -405,7 +428,7 @@ public class KnowledgeBaseService {
                         candidate.retrievalScore()
                 ))
                 .toList();
-        List<RerankResult> reranked = rerankModelClient.rerank(new RerankRequest(query, rewrite.rewrittenQuery(), recallCandidates));
+        List<RerankResult> reranked = resolveRerankClient(tenantId).rerank(new RerankRequest(query, rewrite.rewrittenQuery(), recallCandidates));
         List<KnowledgeSearchResult> results = reranked.stream()
                 .limit(limitedTopK)
                 .map(result -> new KnowledgeSearchResult(

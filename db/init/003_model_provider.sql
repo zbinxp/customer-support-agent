@@ -1,6 +1,7 @@
 CREATE TABLE IF NOT EXISTS model_provider (
     id UUID PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
+    capability VARCHAR(50) NOT NULL DEFAULT 'chat',
     provider_type VARCHAR(50) NOT NULL,
     base_url VARCHAR(500) NOT NULL,
     api_key TEXT,

@@ -310,6 +310,7 @@ export type SendMessageResponse = {
 export type ModelProvider = {
   id: string;
   name: string;
+  capability: string;
   providerType: string;
   baseUrl: string;
   apiKey?: string;

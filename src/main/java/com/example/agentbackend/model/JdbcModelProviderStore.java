@@ -24,11 +24,12 @@ public class JdbcModelProviderStore implements ModelProviderStore {
     @Override
     public ModelProvider save(ModelProvider p) {
         jdbcTemplate.update("""
-            INSERT INTO model_provider (id, name, provider_type, base_url, api_key, model_name,
+            INSERT INTO model_provider (id, name, capability, provider_type, base_url, api_key, model_name,
                 timeout_ms, temperature, max_tokens, is_default, tenant_id, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET
                 name = EXCLUDED.name,
+                capability = EXCLUDED.capability,
                 provider_type = EXCLUDED.provider_type,
                 base_url = EXCLUDED.base_url,
                 api_key = EXCLUDED.api_key,
@@ -39,7 +40,7 @@ public class JdbcModelProviderStore implements ModelProviderStore {
                 is_default = EXCLUDED.is_default,
                 updated_at = EXCLUDED.updated_at
             """, p.id(), p.name(), p.providerType(), p.baseUrl(), p.apiKey(),
-            p.modelName(), p.timeoutMs(), p.temperature(), p.maxTokens(),
+            p.capability(), p.modelName(), p.timeoutMs(), p.temperature(), p.maxTokens(),
             p.isDefault(), p.tenantId(),
             timestamp(p.createdAt()), timestamp(p.updatedAt()));
         return p;
@@ -55,6 +56,12 @@ public class JdbcModelProviderStore implements ModelProviderStore {
     public List<ModelProvider> findByTenantId(String tenantId) {
         return jdbcTemplate.query("SELECT * FROM model_provider WHERE tenant_id = ? ORDER BY name",
             (rs, n) -> row(rs), tenantId);
+    }
+
+    @Override
+    public Optional<ModelProvider> findDefaultByTenantIdAndCapability(String tenantId, String capability) {
+        return jdbcTemplate.query("SELECT * FROM model_provider WHERE tenant_id = ? AND capability = ? AND is_default = true LIMIT 1",
+            (rs, n) -> row(rs), tenantId, capability).stream().findFirst();
     }
 
     @Override
@@ -75,7 +82,7 @@ public class JdbcModelProviderStore implements ModelProviderStore {
 
     private ModelProvider row(ResultSet rs) throws java.sql.SQLException {
         return new ModelProvider(
-            uuid(rs, "id"), rs.getString("name"), rs.getString("provider_type"),
+            uuid(rs, "id"), rs.getString("name"), rs.getString("capability"), rs.getString("provider_type"),
             rs.getString("base_url"), rs.getString("api_key"), rs.getString("model_name"),
             rs.getInt("timeout_ms"), rs.getDouble("temperature"), rs.getInt("max_tokens"),
             rs.getBoolean("is_default"), rs.getString("tenant_id"),
