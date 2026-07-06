@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Trash2 } from 'lucide-react';
+import { Trash2, AlertCircle } from 'lucide-react';
 import { listEvalRuns, deleteEvalRun } from '../api';
 import type { EvalRun } from '../types';
 import EvalRunResults from './EvalRunResults';
 
-export default function EvalAllRuns({ tenantId }: { tenantId: string }) {
+export default function EvalAllRuns({ tenantId: initialTenantId }: { tenantId: string }) {
+  const [tenantId, setTenantId] = useState(initialTenantId);
   const [page, setPage] = useState(0);
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -25,7 +26,11 @@ export default function EvalAllRuns({ tenantId }: { tenantId: string }) {
 
   return (
     <div className="tabPanel">
-      <div className="buttonRow" style={{ justifyContent: 'flex-start', marginBottom: 12 }}>
+      <div className="buttonRow" style={{ justifyContent: 'flex-start', marginBottom: 12, flexWrap: 'wrap' }}>
+        <label style={{ fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+          Tenant:
+          <input value={tenantId} onChange={e => { setTenantId(e.target.value); setPage(0); }} style={{ width: 140, fontSize: 13, padding: '4px 8px' }} />
+        </label>
         <label style={{ fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
           Status:
           <select value={statusFilter} onChange={e => { setStatusFilter(e.target.value); setPage(0); }} style={{ fontSize: 13, padding: '4px 8px' }}>
@@ -40,8 +45,12 @@ export default function EvalAllRuns({ tenantId }: { tenantId: string }) {
 
       {runsQuery.isLoading ? (
         <div className="emptyState">Loading runs...</div>
+      ) : runsQuery.error ? (
+        <div className="emptyState" style={{ color: '#dc2626', gap: 8, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <AlertCircle size={16} /> Failed to load runs
+        </div>
       ) : runs.length === 0 ? (
-        <div className="emptyState">No runs found.</div>
+        <div className="emptyState">No runs found for tenant "{tenantId}".</div>
       ) : (
         <>
           <div className="compactList">
