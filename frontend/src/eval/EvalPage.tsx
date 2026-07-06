@@ -10,7 +10,7 @@ import type { EvalDataset } from '../types';
 import EvalDatasetDetail from './EvalDatasetDetail';
 import EvalAllRuns from './EvalAllRuns';
 
-const EVAL_TENANT_ID = 'default-tenant';
+const EVAL_TENANT_ID = 'tenant-a';
 
 export default function EvalPage() {
   const [activeTab, setActiveTab] = useState<'datasets' | 'runs'>('datasets');
