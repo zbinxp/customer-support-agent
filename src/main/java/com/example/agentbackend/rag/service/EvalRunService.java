@@ -49,10 +49,16 @@ public class EvalRunService {
 
     public EvalRun startRun(UUID datasetId, String tenantId, String name,
                              List<UUID> kbIds, int topK, EvalMode mode) {
-        // Check for concurrent run
-        if (runStore.findRunningByDatasetId(datasetId).isPresent()) {
-            throw new IllegalArgumentException("A run is already in progress for this dataset");
-        }
+        // Auto-cancel any existing RUNNING run for this dataset
+        runStore.findRunningByDatasetId(datasetId).ifPresent(stuck -> {
+            runStore.save(new EvalRun(
+                    stuck.id(), stuck.datasetId(), stuck.tenantId(), stuck.name(),
+                    stuck.knowledgeBaseIds(), EvalRunStatus.CANCELLED,
+                    stuck.config(), stuck.metrics(),
+                    stuck.totalCases(), stuck.passedCases(), stuck.failedCases(),
+                    stuck.durationMs(), stuck.createdAt(), Instant.now()
+            ));
+        });
 
         // Validate mode vs KBs
         if ((mode == EvalMode.RETRIEVAL_ONLY || mode == EvalMode.RETRIEVAL_PLUS_GENERATION)
