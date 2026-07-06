@@ -19,29 +19,34 @@ import java.util.Locale;
 @Component
 @ConditionalOnProperty(
         name = "agent.model.chat.provider",
-        havingValue = "deepseek"
+        havingValue = "openai-compatible",
+        matchIfMissing = false
 )
 public class OpenAiCompatibleChatModelClient implements ModelClient {
 
-    private static final String PROVIDER = "deepseek";
+    private static final List<String> API_KEY_REQUIRED = List.of("deepseek", "openai");
 
     private final ChatModelProperties properties;
     private final RestClient restClient;
 
     public OpenAiCompatibleChatModelClient(ChatModelProperties properties) {
         this.properties = properties;
-        this.restClient = RestClient.builder()
+        var builder = RestClient.builder()
                 .baseUrl(trimTrailingSlash(properties.getBaseUrl()))
-                .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + properties.getApiKey())
                 .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-                .requestFactory(requestFactory())
-                .build();
+                .requestFactory(requestFactory());
+        if (properties.getApiKey() != null && !properties.getApiKey().isBlank()) {
+            builder.defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + properties.getApiKey());
+        }
+        this.restClient = builder.build();
     }
 
     @Override
     public ChatModelResponse chat(ChatModelRequest request) {
-        if (properties.getApiKey() == null || properties.getApiKey().isBlank()) {
-            throw new IllegalStateException("DEEPSEEK_API_KEY is required when agent.model.chat.provider=deepseek");
+        if (API_KEY_REQUIRED.contains(properties.getProvider())
+                && (properties.getApiKey() == null || properties.getApiKey().isBlank())) {
+            throw new IllegalStateException(
+                    "API key is required for provider=" + properties.getProvider());
         }
 
         long startedAt = System.nanoTime();
@@ -66,7 +71,7 @@ public class OpenAiCompatibleChatModelClient implements ModelClient {
         return new ChatModelResponse(
                 content == null ? "" : content,
                 new ModelUsage(
-                        PROVIDER,
+                        properties.getProvider(),
                         properties.getModel(),
                         usage == null ? estimateTokens(request.messages()) : usage.promptTokens(),
                         usage == null ? estimateTokens(content) : usage.completionTokens(),
