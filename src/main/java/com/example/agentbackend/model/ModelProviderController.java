@@ -6,6 +6,8 @@ import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+import org.springframework.web.client.RestClient;
+
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -51,6 +53,20 @@ public class ModelProviderController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteProvider(@PathVariable UUID id) {
         providerService.deleteProvider(id);
+    }
+
+    @GetMapping("/ollama-models")
+    public List<Map<String, Object>> listOllamaModels(@RequestParam String baseUrl) {
+        try {
+            var client = RestClient.builder().baseUrl(baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl).build();
+            var resp = client.get().uri("/api/tags").retrieve().body(OllamaTagsResponse.class);
+            if (resp == null || resp.models == null) return List.of();
+            return resp.models.stream().map(m -> Map.<String, Object>of(
+                "name", m.name, "size", m.size, "modifiedAt", m.modifiedAt
+            )).toList();
+        } catch (Exception e) {
+            return List.of();
+        }
     }
 
     @PostMapping("/{id}/test")
@@ -108,4 +124,7 @@ public class ModelProviderController {
     public record UpdateRequest(
         String name, String capability, String baseUrl, String apiKey, String modelName,
         Long timeoutMs, Double temperature, Integer maxTokens, Boolean isDefault) {}
+
+    private record OllamaTagsResponse(List<OllamaModel> models) {}
+    private record OllamaModel(String name, long size, String modifiedAt) {}
 }

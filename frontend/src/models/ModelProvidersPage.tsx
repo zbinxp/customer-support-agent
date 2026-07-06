@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Box, Plus, Trash2, Play, Check, X, RefreshCw, Terminal } from 'lucide-react';
-import { getModelProviders, createModelProvider, updateModelProvider, deleteModelProvider, testModelProvider } from '../api';
+import { getModelProviders, createModelProvider, updateModelProvider, deleteModelProvider, testModelProvider, listOllamaModels } from '../api';
 import type { ModelProvider } from '../types';
 
 const TENANT = 'tenant-a';
@@ -51,6 +51,23 @@ export default function ModelProvidersPage() {
     onSuccess: () => query.refetch(),
   });
 
+  const isOllama = form.providerType === 'ollama';
+  const ollamaBaseUrl = isOllama ? form.baseUrl.replace('/v1', '').replace(/\/+$/, '') : '';
+
+  const ollamaModelsQuery = useQuery({
+    queryKey: ['ollama-models', ollamaBaseUrl],
+    queryFn: () => listOllamaModels(ollamaBaseUrl),
+    enabled: isOllama && ollamaBaseUrl.length > 5,
+  });
+  const ollamaModels = ollamaModelsQuery.data ?? [];
+
+  // Auto-fill model name if only one model available
+  useEffect(() => {
+    if (ollamaModels.length === 1 && !form.modelName) {
+      setForm(p => ({ ...p, modelName: ollamaModels[0].name }));
+    }
+  }, [ollamaModels]);
+
   const testMutation = useMutation({
     mutationFn: (id: string) => testModelProvider(id),
     onSuccess: (result) => {
@@ -99,7 +116,20 @@ export default function ModelProvidersPage() {
             </select>
           </label>
           <label>Base URL <input value={form.baseUrl} onChange={e => setForm(p => ({ ...p, baseUrl: e.target.value }))} placeholder="http://localhost:11434/v1" /></label>
-          <label>Model Name <input value={form.modelName} onChange={e => setForm(p => ({ ...p, modelName: e.target.value }))} placeholder="qwen3.5" /></label>
+          <label>Model Name
+            {isOllama && ollamaModels.length > 0 ? (
+              <select value={form.modelName} onChange={e => setForm(p => ({ ...p, modelName: e.target.value }))}>
+                <option value="">Select model</option>
+                {ollamaModels.map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
+              </select>
+            ) : (
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input value={form.modelName} onChange={e => setForm(p => ({ ...p, modelName: e.target.value }))} placeholder="qwen3.5" style={{ flex: 1 }} />
+                {isOllama && <button className="compactButton" onClick={() => ollamaModelsQuery.refetch()} title="Refresh models"><RefreshCw size={13} /></button>}
+              </div>
+            )}
+            {isOllama && ollamaModelsQuery.isLoading && <span style={{ fontSize: 11, color: '#94a3b8' }}>Loading models...</span>}
+          </label>
           <label>API Key <input type="password" value={form.apiKey} onChange={e => setForm(p => ({ ...p, apiKey: e.target.value }))} placeholder="sk-... (optional for Ollama)" /></label>
           <div className="formGrid" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
             <label>Timeout (ms) <input type="number" value={form.timeoutMs} onChange={e => setForm(p => ({ ...p, timeoutMs: +e.target.value }))} /></label>

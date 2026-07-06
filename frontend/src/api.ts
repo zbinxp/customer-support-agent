@@ -407,3 +407,8 @@ export async function testModelProvider(id: string): Promise<{ success: boolean;
   const response = await http.post(`/api/model-providers/${id}/test`);
   return response.data;
 }
+
+export async function listOllamaModels(baseUrl: string): Promise<Array<{ name: string; size: number }>> {
+  const response = await http.get('/api/model-providers/ollama-models', { params: { baseUrl } });
+  return response.data;
+}
