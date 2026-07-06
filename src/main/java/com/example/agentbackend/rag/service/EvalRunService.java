@@ -7,11 +7,13 @@ import com.example.agentbackend.rag.store.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 @Service
@@ -71,7 +73,19 @@ public class EvalRunService {
                 EvalRunStatus.RUNNING, config, Map.of(),
                 0, 0, 0, 0, now, null
         );
-        return runStore.save(run);
+        EvalRun saved = runStore.save(run);
+        executeRunAsync(run.id());
+        return saved;
+    }
+
+    public void executeRunAsync(UUID runId) {
+        CompletableFuture.runAsync(() -> {
+            try {
+                executeRun(runId);
+            } catch (Exception e) {
+                log.error("Run {} failed: {}", runId, e.getMessage());
+            }
+        });
     }
 
     public EvalRun executeRun(UUID runId) {
@@ -81,15 +95,13 @@ public class EvalRunService {
         List<EvalCase> cases = caseStore.findByDatasetId(run.datasetId());
         List<EvalCaseResult> results = new ArrayList<>();
         Instant startedAt = Instant.now();
-        int passed = 0, failed = 0;
 
-        @SuppressWarnings("unchecked")
-        Map<String, Object> config = (Map<String, Object>) run.config().getOrDefault("config",
-                Map.of("topK", 5, "evalMode", "RETRIEVAL_ONLY"));
-        int topK = (int) config.getOrDefault("topK", 5);
-        String modeStr = (String) config.getOrDefault("evalMode", "RETRIEVAL_ONLY");
-        EvalMode mode = EvalMode.valueOf(modeStr);
+        int topK = run.config().get("topK") instanceof Number n ? n.intValue() : 5;
+        Object modeObj = run.config().get("evalMode");
+        EvalMode mode = modeObj instanceof EvalMode em ? em : EvalMode.valueOf(String.valueOf(modeObj));
         boolean needsGeneration = mode == EvalMode.RETRIEVAL_PLUS_GENERATION || mode == EvalMode.GENERATION_ONLY;
+
+        int processed = 0, passed = 0, failed = 0;
 
         for (EvalCase evalCase : cases) {
             // Check cancellation
@@ -133,12 +145,6 @@ public class EvalRunService {
                     metrics = metricsCalculator.compute(
                             chunks, evalCase.expectedDocumentId(), evalCase.expectedChunkIndex()
                     );
-
-                    if (metrics.top1Hit() || metrics.topKHit()) {
-                        passed++;
-                    } else {
-                        failed++;
-                    }
                 }
 
                 if (needsGeneration) {
@@ -188,6 +194,22 @@ public class EvalRunService {
                     metrics.mrr(), metrics.ndcg(), metrics.recallAtK(),
                     generatedAnswer, faithfulness, relevance,
                     judgeReasoning, errorMsg, caseLatency, Instant.now()
+            ));
+
+            // Update progress after each case
+            processed++;
+            if (metrics.top1Hit() || metrics.topKHit()) {
+                passed++;
+            } else if (errorMsg != null) {
+                failed++;
+            }
+            Instant progressNow = Instant.now();
+            long elapsed = Duration.between(startedAt, progressNow).toMillis();
+            runStore.save(new EvalRun(
+                    run.id(), run.datasetId(), run.tenantId(), run.name(),
+                    run.knowledgeBaseIds(), EvalRunStatus.RUNNING, run.config(), Map.of(),
+                    processed, passed, failed, elapsed,
+                    run.createdAt(), null
             ));
         }
 

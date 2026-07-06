@@ -7,8 +7,15 @@ import {
   getEvalRunResults,
   listKnowledgeBases,
 } from '../api';
-import type { EvalMode, EvalCaseResult } from '../types';
+import type { EvalMode, EvalCaseResult, EvalRun } from '../types';
 import EvalRunResults from './EvalRunResults';
+
+function formatDuration(ms: number) {
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  return `${m}m ${s % 60}s`;
+}
 
 export default function EvalRunConfig({ datasetId, tenantId, casesCount }: { datasetId: string; tenantId: string; casesCount: number }) {
   const [kbIds, setKbIds] = useState<string[]>([]);
@@ -16,6 +23,7 @@ export default function EvalRunConfig({ datasetId, tenantId, casesCount }: { dat
   const [mode, setMode] = useState<EvalMode>('RETRIEVAL_ONLY');
   const [runName, setRunName] = useState('');
   const [currentRunId, setCurrentRunId] = useState<string | null>(null);
+  const [currentRun, setCurrentRun] = useState<EvalRun | null>(null);
   const [results, setResults] = useState<EvalCaseResult[]>([]);
 
   const kbQuery = useQuery({
@@ -41,16 +49,14 @@ export default function EvalRunConfig({ datasetId, tenantId, casesCount }: { dat
     const poll = setInterval(async () => {
       try {
         const run = await getEvalRun(runId);
+        setCurrentRun(run);
         if (run.status === 'COMPLETED' || run.status === 'FAILED' || run.status === 'CANCELLED') {
           clearInterval(poll);
           const r = await getEvalRunResults(runId);
           setResults(r);
         }
-        if (run.status === 'COMPLETED' || run.status === 'FAILED') {
-          clearInterval(poll);
-        }
       } catch { clearInterval(poll); }
-    }, 2000);
+    }, 1500);
   };
 
   const isRetrievalMode = mode === 'RETRIEVAL_ONLY' || mode === 'RETRIEVAL_PLUS_GENERATION';
@@ -113,9 +119,20 @@ export default function EvalRunConfig({ datasetId, tenantId, casesCount }: { dat
         </div>
       )}
 
-      {currentRunId && !startMutation.isPending && results.length === 0 && (
-        <div className="evalStatCard" style={{ marginTop: 12, textAlign: 'center', padding: 20 }}>
-          <div style={{ fontSize: 14, color: '#ca8a04', fontWeight: 600 }}>Run in progress — polling for results...</div>
+      {currentRunId && !startMutation.isPending && results.length === 0 && currentRun && (
+        <div className="evProgress">
+          <div className="evProgressBar">
+            <div className="evProgressFill" style={{ width: `${(currentRun.totalCases / casesCount) * 100}%` }} />
+          </div>
+          <div className="evProgressInfo">
+            <span className="evProgressStats">
+              <strong>{currentRun.totalCases}</strong> / {casesCount} cases
+              {currentRun.passedCases > 0 && <span> · <strong style={{color:'#16a34a'}}>{currentRun.passedCases}</strong> passed</span>}
+              {currentRun.failedCases > 0 && <span> · <strong style={{color:'#dc2626'}}>{currentRun.failedCases}</strong> failed</span>}
+            </span>
+            <span className="evProgressPct">{casesCount > 0 ? Math.round((currentRun.totalCases / casesCount) * 100) : 0}%</span>
+          </div>
+          <div className="evProgressElapsed">Elapsed: {formatDuration(currentRun.durationMs)}</div>
         </div>
       )}
 
