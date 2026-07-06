@@ -176,24 +176,22 @@ public class EvalRunService {
                         ));
                         generatedAnswer = answerResponse.content();
 
-                        // LLM Judge
-                        if (mode != EvalMode.GENERATION_ONLY) {
-                            try {
-                                var faithResult = judgeService.evaluateFaithfulness(
-                                        evalCase.question(), retrievedText, generatedAnswer);
-                                faithfulness = faithResult.score();
-                                judgeReasoning = faithResult.reasoning();
-                            } catch (Exception e) {
-                                log.warn("Faithfulness judge failed for case {}: {}", evalCase.id(), e.getMessage());
-                            }
-                        }
-
+                        // LLM Judge (single call for both scores)
                         try {
-                            var relevResult = judgeService.evaluateRelevance(
-                                    evalCase.question(), generatedAnswer);
-                            relevance = relevResult.score();
+                            var judgeResult = judgeService.evaluate(
+                                    evalCase.question(),
+                                    evalCase.goldenAnswer(),
+                                    retrievedText,
+                                    generatedAnswer
+                            );
+                            faithfulness = judgeResult.faithfulnessScore();
+                            relevance = judgeResult.answerRelevanceScore();
+                            judgeReasoning = judgeResult.relevanceReasoning();
+                            if (judgeResult.faithfulnessReasoning() != null) {
+                                judgeReasoning = judgeResult.faithfulnessReasoning();
+                            }
                         } catch (Exception e) {
-                            log.warn("Relevance judge failed for case {}: {}", evalCase.id(), e.getMessage());
+                            log.warn("Judge failed for case {}: {}", evalCase.id(), e.getMessage());
                         }
                     } catch (Exception e) {
                         log.warn("Answer generation failed for case {}: {}", evalCase.id(), e.getMessage());
