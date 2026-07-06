@@ -56,15 +56,46 @@ public class ModelProviderController {
     @PostMapping("/{id}/test")
     public Map<String, Object> testProvider(@PathVariable UUID id) {
         ModelProvider provider = providerService.getProvider(id);
+        long startedAt = System.nanoTime();
+        String requestPreview = "{\"model\":\"" + provider.modelName() + "\",\"messages\":[{\"role\":\"user\",\"content\":\"Respond with just: OK\"}],\"temperature\":0}";
         try {
             var client = clientFactory.createClient(provider);
             var response = client.chat(new ChatModelRequest(null, List.of(
                 new com.example.agentbackend.domain.Message(null, null,
                     com.example.agentbackend.domain.MessageRole.USER, "Respond with just: OK", Map.of(), null)
             )));
-            return Map.of("success", true, "response", response.content(), "latencyMs", response.usage().latencyMs());
+            long totalMs = Math.max(1, (System.nanoTime() - startedAt) / 1_000_000);
+            return Map.of(
+                "success", true,
+                "response", response.content(),
+                "model", response.usage().model(),
+                "provider", response.usage().provider(),
+                "latencyMs", response.usage().latencyMs(),
+                "totalMs", totalMs,
+                "inputTokens", response.usage().inputTokens(),
+                "outputTokens", response.usage().outputTokens(),
+                "request", requestPreview,
+                "endpoint", provider.baseUrl() + "/chat/completions"
+            );
         } catch (Exception e) {
-            return Map.of("success", false, "error", e.getMessage());
+            long totalMs = Math.max(1, (System.nanoTime() - startedAt) / 1_000_000);
+            String errorMsg = e.getMessage();
+            if (errorMsg != null && errorMsg.length() > 500) {
+                errorMsg = errorMsg.substring(0, 500) + "...";
+            }
+            return Map.of(
+                "success", false,
+                "error", errorMsg,
+                "totalMs", totalMs,
+                "request", requestPreview,
+                "endpoint", provider.baseUrl() + "/chat/completions",
+                "config", Map.of(
+                    "provider", provider.providerType(),
+                    "baseUrl", provider.baseUrl(),
+                    "model", provider.modelName(),
+                    "timeoutMs", provider.timeoutMs()
+                )
+            );
         }
     }
 

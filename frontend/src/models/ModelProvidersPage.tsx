@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Box, Plus, Trash2, Play, Check, X, RefreshCw } from 'lucide-react';
+import { Box, Plus, Trash2, Play, Check, X, RefreshCw, Terminal } from 'lucide-react';
 import { getModelProviders, createModelProvider, updateModelProvider, deleteModelProvider, testModelProvider } from '../api';
 import type { ModelProvider } from '../types';
 
@@ -21,7 +21,8 @@ const DEFAULTS: Record<string, { baseUrl: string; model: string }> = {
 export default function ModelProvidersPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ name: '', providerType: 'openai-compatible', baseUrl: '', apiKey: '', modelName: '', timeoutMs: 60000, temperature: 0.2, maxTokens: 2048, isDefault: false });
-  const [testResult, setTestResult] = useState<{ id: string; success?: boolean; response?: string; error?: string } | null>(null);
+  const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
+  const [testProviderId, setTestProviderId] = useState<string | null>(null);
 
   const query = useQuery({
     queryKey: ['model-providers', TENANT],
@@ -46,7 +47,10 @@ export default function ModelProvidersPage() {
 
   const testMutation = useMutation({
     mutationFn: (id: string) => testModelProvider(id),
-    onSuccess: (result) => setTestResult({ id: editingId ?? '', ...result }),
+    onSuccess: (result) => {
+      setTestProviderId((result as Record<string, unknown>).id as string ?? testProviderId);
+      setTestResult(result as Record<string, unknown>);
+    },
   });
 
   const resetForm = () => setForm({ name: '', providerType: 'openai-compatible', baseUrl: '', apiKey: '', modelName: '', timeoutMs: 60000, temperature: 0.2, maxTokens: 2048, isDefault: false });
@@ -117,8 +121,8 @@ export default function ModelProvidersPage() {
         <div className="emptyState">No providers configured. Add one above.</div>
       ) : (
         <div className="compactList">
-          {providers.map(p => (
-            <div key={p.id} className="documentRow" style={{ cursor: 'default', display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: 12, alignItems: 'center' }}>
+          {providers.map(p => (<div key={p.id}>
+            <div className="documentRow" style={{ cursor: 'default', display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: 12, alignItems: 'center' }}>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <strong>{p.name}</strong>
@@ -129,20 +133,12 @@ export default function ModelProvidersPage() {
                 </span>
               </div>
 
-              {testResult?.id === p.id && testResult.success && (
-                <span className="statusBadge badgeOk" style={{ fontSize: 11, cursor: 'pointer' }} onClick={() => setTestResult(null)}>
-                  <Check size={12} /> OK
-                </span>
-              )}
-              {testResult?.id === p.id && !testResult.success && (
-                <span className="statusBadge badgeFail" style={{ fontSize: 11, cursor: 'pointer', maxWidth: 200 }} title={testResult.error} onClick={() => setTestResult(null)}>
-                  <X size={12} /> Fail
-                </span>
-              )}
-
-              <div style={{ display: 'flex', gap: 4 }}>
-                <button className="compactButton" title="Test connection" onClick={() => testMutation.mutate(p.id)} disabled={testMutation.isPending}>
-                  <RefreshCw size={13} />
+              <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                <button className="compactButton" title="Test connection" onClick={() => {
+                  setTestProviderId(p.id);
+                  testMutation.mutate(p.id);
+                }} disabled={testMutation.isPending}>
+                  {testMutation.isPending && testProviderId === p.id ? <span className="evCasesEmptySpinner" style={{ width: 13, height: 13 }} /> : <Terminal size={13} />}
                 </button>
                 <button className="compactButton" title="Edit" onClick={() => startEdit(p)}>
                   Edit
@@ -151,6 +147,60 @@ export default function ModelProvidersPage() {
                   <Trash2 size={13} />
                 </button>
               </div>
+            </div>
+
+            {/* Test result panel */}
+            {testResult && testProviderId === p.id && (
+              <div className="chunkDetail" style={{ marginTop: -4, marginBottom: 8, marginLeft: 0 }}>
+                {testResult.success ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                    <span className="statusBadge badgeOk"><Check size={12} /> Connected</span>
+                    <span style={{ fontSize: 12, color: '#64748b' }}>{String(testResult.latencyMs ?? '?')}ms · {String(testResult.inputTokens ?? '?')} in / {String(testResult.outputTokens ?? '?')} out</span>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                    <span className="statusBadge badgeFail"><X size={12} /> Failed</span>
+                    <span style={{ fontSize: 12, color: '#64748b' }}>{String(testResult.totalMs ?? '?')}ms</span>
+                  </div>
+                )}
+
+                <div className="chunkDetailRow">
+                  <strong>Endpoint</strong>
+                  <code style={{ fontSize: 11 }}>{String(testResult.endpoint ?? '')}</code>
+                </div>
+
+                {testResult.success ? (
+                  <div className="chunkDetailRow">
+                    <strong>Response</strong>
+                    <pre>{String(testResult.response ?? '')}</pre>
+                  </div>
+                ) : (
+                  <>
+                    <div className="chunkDetailRow">
+                      <strong>Error</strong>
+                      <pre style={{ color: '#dc2626' }}>{String(testResult.error ?? '')}</pre>
+                    </div>
+                    {testResult.config && (
+                      <div className="chunkDetailRow">
+                        <strong>Current Config</strong>
+                        <pre>{JSON.stringify(testResult.config, null, 2)}</pre>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                <details style={{ marginTop: 4 }}>
+                  <summary style={{ fontSize: 12, color: '#2563eb', cursor: 'pointer', fontWeight: 600 }}>View request</summary>
+                  <div className="chunkDetailRow" style={{ marginTop: 6 }}>
+                    <pre style={{ fontSize: 11 }}>{JSON.stringify(JSON.parse(String(testResult.request ?? '{}')), null, 2)}</pre>
+                  </div>
+                </details>
+
+                <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>
+                  Total: {String(testResult.totalMs ?? '?')}ms · API: {String(testResult.latencyMs ?? '?')}ms · {String(testResult.provider ?? '')} / {String(testResult.model ?? '')}
+                </div>
+              </div>
+            )}
             </div>
           ))}
         </div>
