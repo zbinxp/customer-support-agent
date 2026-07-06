@@ -39,8 +39,8 @@ public class JdbcModelProviderStore implements ModelProviderStore {
                 max_tokens = EXCLUDED.max_tokens,
                 is_default = EXCLUDED.is_default,
                 updated_at = EXCLUDED.updated_at
-            """, p.id(), p.name(), p.providerType(), p.baseUrl(), p.apiKey(),
-            p.capability(), p.modelName(), p.timeoutMs(), p.temperature(), p.maxTokens(),
+            """, p.id(), p.name(), p.capability(), p.providerType(), p.baseUrl(), p.apiKey(),
+            p.modelName(), p.timeoutMs(), p.temperature(), p.maxTokens(),
             p.isDefault(), p.tenantId(),
             timestamp(p.createdAt()), timestamp(p.updatedAt()));
         return p;
