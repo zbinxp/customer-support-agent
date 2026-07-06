@@ -37,8 +37,13 @@ export default function EvalRunResults({ runId, initialResults }: { runId: strin
       <div className="evalSummaryStats">
         <div className="evalStatCard">
           <span className="evalStatValue" style={{ color: top1Color }}>{pct(metrics.top1HitRate)}</span>
-          <span className="evalStatLabel">Hit Rate @ {String(run?.config?.topK ?? '?')}</span>
-          <span className="evalStatDetail">{metrics.top1Hits ?? '?'}/{run?.totalCases ?? '?'} cases</span>
+          <span className="evalStatLabel">Top-1 Hit Rate</span>
+          <span className="evalStatDetail">First result matches expected</span>
+        </div>
+        <div className="evalStatCard">
+          <span className="evalStatValue" style={{ color: topKColor }}>{pct(metrics.topKHitRate)}</span>
+          <span className="evalStatLabel">Top-{String(run?.config?.topK ?? '?')} Hit Rate</span>
+          <span className="evalStatDetail">{metrics.topKHits ?? '?'}/{run?.totalCases ?? '?'} cases</span>
         </div>
         <div className="evalStatCard">
           <span className="evalStatValue" style={{ color: '#2563eb' }}>{fmt(metrics.mrr, 2)}</span>

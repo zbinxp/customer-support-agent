@@ -1,5 +1,9 @@
 package com.example.agentbackend.rag.service;
 
+import com.example.agentbackend.domain.Message;
+import com.example.agentbackend.domain.MessageRole;
+import com.example.agentbackend.model.ChatModelRequest;
+import com.example.agentbackend.model.ModelClient;
 import com.example.agentbackend.rag.domain.*;
 import com.example.agentbackend.rag.service.EvalMetricsCalculator.EvalMetrics;
 import com.example.agentbackend.rag.service.EvalMetricsCalculator.RetrievedChunk;
@@ -27,6 +31,7 @@ public class EvalRunService {
     private final KnowledgeBaseService kbService;
     private final EvalMetricsCalculator metricsCalculator;
     private final EvalJudgeService judgeService;
+    private final ModelClient modelClient;
     private final ObjectMapper objectMapper;
 
     public EvalRunService(
@@ -36,6 +41,7 @@ public class EvalRunService {
             KnowledgeBaseService kbService,
             EvalMetricsCalculator metricsCalculator,
             EvalJudgeService judgeService,
+            ModelClient modelClient,
             ObjectMapper objectMapper
     ) {
         this.runStore = runStore;
@@ -44,6 +50,7 @@ public class EvalRunService {
         this.kbService = kbService;
         this.metricsCalculator = metricsCalculator;
         this.judgeService = judgeService;
+        this.modelClient = modelClient;
         this.objectMapper = objectMapper;
     }
 
@@ -148,37 +155,49 @@ public class EvalRunService {
                 }
 
                 if (needsGeneration) {
+                    // Generate answer using LLM
                     String retrievedText = retrievedChunks.isEmpty()
                             ? "No retrieved context."
                             : retrievedChunks.stream()
-                            .map(m -> "- " + m.getOrDefault("content", ""))
-                            .collect(Collectors.joining("\n"));
-
-                    // Generate answer using DeepSeek
-                    var genResponse = kbService.searchWithTrace(
-                            run.knowledgeBaseIds().isEmpty() ? UUID.randomUUID() : run.knowledgeBaseIds().get(0),
-                            run.tenantId(), evalCase.question(), topK
-                    );
-                    generatedAnswer = genResponse.results().stream()
-                            .map(r -> r.chunk().content())
-                            .collect(Collectors.joining("\n"));
-
-                    // LLM Judge
-                    try {
-                        var faithResult = judgeService.evaluateFaithfulness(
-                                evalCase.question(), retrievedText, generatedAnswer);
-                        faithfulness = faithResult.score();
-                        judgeReasoning = faithResult.reasoning();
-                    } catch (Exception e) {
-                        log.warn("Faithfulness judge failed for case {}: {}", evalCase.id(), e.getMessage());
-                    }
+                            .map(m -> String.valueOf(m.getOrDefault("content", "")))
+                            .collect(Collectors.joining("\n---\n"));
 
                     try {
-                        var relevResult = judgeService.evaluateRelevance(
-                                evalCase.question(), generatedAnswer);
-                        relevance = relevResult.score();
+                        String answerPrompt;
+                        if (mode == EvalMode.GENERATION_ONLY) {
+                            answerPrompt = "Answer the following question concisely:\n\n" + evalCase.question();
+                        } else {
+                            answerPrompt = "Answer the following question based on the provided context.\n\n"
+                                    + "Context:\n" + retrievedText + "\n\nQuestion:\n" + evalCase.question();
+                        }
+                        var answerResponse = modelClient.chat(new ChatModelRequest(
+                                null,
+                                List.of(new Message(null, null, MessageRole.USER, answerPrompt, Map.of(), null))
+                        ));
+                        generatedAnswer = answerResponse.content();
+
+                        // LLM Judge
+                        if (mode != EvalMode.GENERATION_ONLY) {
+                            try {
+                                var faithResult = judgeService.evaluateFaithfulness(
+                                        evalCase.question(), retrievedText, generatedAnswer);
+                                faithfulness = faithResult.score();
+                                judgeReasoning = faithResult.reasoning();
+                            } catch (Exception e) {
+                                log.warn("Faithfulness judge failed for case {}: {}", evalCase.id(), e.getMessage());
+                            }
+                        }
+
+                        try {
+                            var relevResult = judgeService.evaluateRelevance(
+                                    evalCase.question(), generatedAnswer);
+                            relevance = relevResult.score();
+                        } catch (Exception e) {
+                            log.warn("Relevance judge failed for case {}: {}", evalCase.id(), e.getMessage());
+                        }
                     } catch (Exception e) {
-                        log.warn("Relevance judge failed for case {}: {}", evalCase.id(), e.getMessage());
+                        log.warn("Answer generation failed for case {}: {}", evalCase.id(), e.getMessage());
+                        errorMsg = "Answer generation failed: " + e.getMessage();
                     }
                 }
             } catch (Exception e) {
