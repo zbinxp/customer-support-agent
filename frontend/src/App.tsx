@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   Activity,
   AlertTriangle,
+  BarChart3,
   BookOpen,
   Bot,
   CheckCircle2,
@@ -20,6 +21,7 @@ import {
   Send,
   ShieldCheck,
   TerminalSquare,
+  Trash2,
   Upload,
   Wrench
 } from 'lucide-react';
@@ -27,6 +29,10 @@ import {
   approveAgentRun,
   createKnowledgeBase,
   createConversation,
+  deleteDocumentChunk,
+  deleteDocumentIngestion,
+  deleteKnowledgeBase,
+  deleteKnowledgeDocument,
   evaluateKnowledgeBase,
   executeTool,
   getAgentRun,
@@ -44,6 +50,7 @@ import {
   uploadKnowledgeDocument,
   reuploadKnowledgeDocument
 } from './api';
+import EvalPage from './eval/EvalPage';
 import { useRunEvents } from './useRunEvents';
 import type {
   AgentRun,
@@ -80,6 +87,7 @@ function App() {
           <Route path="/tools" element={<ToolsPage onApprovalCreated={setLatestApprovalRunId} />} />
           <Route path="/approvals" element={<ApprovalsPage initialRunId={latestApprovalRunId} />} />
           <Route path="/knowledge-base" element={<KnowledgeBasePage />} />
+          <Route path="/eval" element={<EvalPage />} />
           <Route path="/audit" element={<AuditPage initialRunId={latestApprovalRunId} />} />
           <Route path="*" element={<DashboardPage />} />
         </Routes>
@@ -120,6 +128,10 @@ function Sidebar() {
         <NavLink to="/knowledge-base" className="navItem">
           <Database size={18} />
           Knowledge Base
+        </NavLink>
+        <NavLink to="/eval" className="navItem">
+          <BarChart3 size={18} />
+          Eval
         </NavLink>
         <NavLink to="/audit" className="navItem">
           <FileText size={18} />
@@ -828,6 +840,39 @@ function KnowledgeBasePage() {
     }
   });
 
+  const deleteKnowledgeBaseMutation = useMutation({
+    mutationFn: (kbId: string) => deleteKnowledgeBase(kbId),
+    onSuccess: () => {
+      setSelectedKnowledgeBaseId('');
+      setSelectedDocumentId('');
+      knowledgeBasesQuery.refetch();
+    }
+  });
+
+  const deleteDocumentMutation = useMutation({
+    mutationFn: ({ kbId, docId }: { kbId: string; docId: string }) =>
+      deleteKnowledgeDocument(kbId, docId),
+    onSuccess: () => {
+      setSelectedDocumentId('');
+      documentsQuery.refetch();
+      ingestionsQuery.refetch();
+    }
+  });
+
+  const deleteIngestionMutation = useMutation({
+    mutationFn: (ingestionId: string) => deleteDocumentIngestion(ingestionId),
+    onSuccess: () => {
+      ingestionsQuery.refetch();
+    }
+  });
+
+  const deleteChunkMutation = useMutation({
+    mutationFn: (chunkId: string) => deleteDocumentChunk(chunkId),
+    onSuccess: () => {
+      chunksQuery.refetch();
+    }
+  });
+
   const searchMutation = useMutation({
     mutationFn: () => searchKnowledgeBaseWithTrace(activeKnowledgeBaseId, tenantId, searchQuery, topK)
   });
@@ -922,18 +967,32 @@ function KnowledgeBasePage() {
               <div className="emptyState">No knowledge base for this tenant.</div>
             ) : (
               knowledgeBases.map((knowledgeBase) => (
-                <button
+                <div
                   className={`knowledgeCard ${activeKnowledgeBaseId === knowledgeBase.id ? 'selected' : ''}`}
                   key={knowledgeBase.id}
                   onClick={() => {
                     setSelectedKnowledgeBaseId(knowledgeBase.id);
                     setSelectedDocumentId('');
                   }}
+                  role="button"
+                  tabIndex={0}
                 >
                   <strong>{knowledgeBase.name}</strong>
                   <span>{knowledgeBase.description || 'No description'}</span>
                   <code>{knowledgeBase.id}</code>
-                </button>
+                  <button
+                    className="compactButton deleteButton"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (window.confirm(`Delete knowledge base "${knowledgeBase.name}"? This will permanently delete all documents and chunks.`)) {
+                        deleteKnowledgeBaseMutation.mutate(knowledgeBase.id);
+                      }
+                    }}
+                    title="Delete knowledge base"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
               ))
             )}
           </div>
@@ -989,6 +1048,9 @@ function KnowledgeBasePage() {
               chunks={chunks}
               chunksLoading={chunksQuery.isLoading}
               onAddEvalCase={addEvalCase}
+              onDeleteDocument={(docId) => deleteDocumentMutation.mutate({ kbId: activeKnowledgeBaseId, docId })}
+              onDeleteIngestion={(id) => deleteIngestionMutation.mutate(id)}
+              onDeleteChunk={(id) => deleteChunkMutation.mutate(id)}
             />
           )}
 
@@ -1054,7 +1116,10 @@ function DocumentsTab({
   onSelectDocument,
   chunks,
   chunksLoading,
-  onAddEvalCase
+  onAddEvalCase,
+  onDeleteDocument,
+  onDeleteIngestion,
+  onDeleteChunk
 }: {
   activeKnowledgeBaseId: string;
   documentTitle: string;
@@ -1085,6 +1150,9 @@ function DocumentsTab({
   chunks: DocumentChunk[];
   chunksLoading: boolean;
   onAddEvalCase: (chunk: DocumentChunk) => void;
+  onDeleteDocument: (documentId: string) => void;
+  onDeleteIngestion: (ingestionId: string) => void;
+  onDeleteChunk: (chunkId: string) => void;
 }) {
   return (
     <div className="tabPanel">
@@ -1146,7 +1214,7 @@ function DocumentsTab({
         <ErrorBlock error={uploadError} />
       </section>
 
-      <IngestionList ingestions={ingestions} loading={ingestionsLoading} />
+      <IngestionList ingestions={ingestions} loading={ingestionsLoading} onDeleteIngestion={onDeleteIngestion} />
 
       <div className="documentBrowserGrid">
         <DocumentList
@@ -1155,14 +1223,15 @@ function DocumentsTab({
           selectedDocumentId={selectedDocumentId}
           onSelect={onSelectDocument}
           onStartUpdate={setReuploadDocumentId}
+          onDeleteDocument={onDeleteDocument}
         />
-        <ChunkList chunks={chunks} loading={chunksLoading} selectedDocumentId={selectedDocumentId} onAddEvalCase={onAddEvalCase} />
+        <ChunkList chunks={chunks} loading={chunksLoading} selectedDocumentId={selectedDocumentId} onAddEvalCase={onAddEvalCase} onDeleteChunk={onDeleteChunk} />
       </div>
     </div>
   );
 }
 
-function IngestionList({ ingestions, loading }: { ingestions: DocumentIngestion[]; loading: boolean }) {
+function IngestionList({ ingestions, loading, onDeleteIngestion }: { ingestions: DocumentIngestion[]; loading: boolean; onDeleteIngestion?: (ingestionId: string) => void }) {
   return (
     <section className="ingestionPanel">
       <div className="resultTitle">Ingestion Runs</div>
@@ -1182,6 +1251,19 @@ function IngestionList({ ingestions, loading }: { ingestions: DocumentIngestion[
                 {ingestion.errorMessage && <p>{ingestion.errorMessage}</p>}
               </div>
               <StatusBadge status={ingestion.status} />
+              {onDeleteIngestion && (
+                <button
+                  className="compactButton deleteButton"
+                  onClick={() => {
+                    if (window.confirm(`Delete ingestion run for "${ingestion.originalFileName}"?`)) {
+                      onDeleteIngestion(ingestion.id);
+                    }
+                  }}
+                  title="Delete ingestion"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -1195,13 +1277,15 @@ function DocumentList({
   loading,
   selectedDocumentId,
   onSelect,
-  onStartUpdate
+  onStartUpdate,
+  onDeleteDocument
 }: {
   documents: KnowledgeDocument[];
   loading: boolean;
   selectedDocumentId: string;
   onSelect: (documentId: string) => void;
   onStartUpdate?: (documentId: string) => void;
+  onDeleteDocument?: (documentId: string) => void;
 }) {
   return (
     <div className="documentListCard">
@@ -1225,6 +1309,20 @@ function DocumentList({
                 <span>{document.sourceType} · {documentSummary(document)}</span>
               </div>
               <StatusBadge status={document.status} />
+              {onDeleteDocument && (
+                <button
+                  className="compactButton deleteButton"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (window.confirm(`Delete document "${document.title}"? This will delete all its chunks.`)) {
+                      onDeleteDocument(document.id);
+                    }
+                  }}
+                  title="Delete document"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
               {onStartUpdate && (
                 <button
                   className="compactButton"
@@ -1248,14 +1346,17 @@ function ChunkList({
   chunks,
   loading,
   selectedDocumentId,
-  onAddEvalCase
+  onAddEvalCase,
+  onDeleteChunk
 }: {
   chunks: DocumentChunk[];
   loading: boolean;
   selectedDocumentId: string;
   onAddEvalCase: (chunk: DocumentChunk) => void;
+  onDeleteChunk?: (chunkId: string) => void;
 }) {
   const [page, setPage] = useState(0);
+  const [detailChunkId, setDetailChunkId] = useState('');
   const pageSize = 25;
   const totalPages = Math.max(1, Math.ceil(chunks.length / pageSize));
   const currentPage = Math.min(page, totalPages - 1);
@@ -1263,7 +1364,10 @@ function ChunkList({
 
   useEffect(() => {
     setPage(0);
+    setDetailChunkId('');
   }, [selectedDocumentId]);
+
+  const detailChunk = detailChunkId ? chunks.find(c => c.id === detailChunkId) : null;
 
   return (
     <div className="chunkListCard">
@@ -1286,18 +1390,63 @@ function ChunkList({
               <span>Tokens</span>
               <span>Embedding</span>
               <span>Preview</span>
+              <span>Detail</span>
               <span>Eval</span>
             </div>
             {visibleChunks.map((chunk) => (
-              <div className="chunkRow" key={chunk.id}>
-                <code>#{chunk.chunkIndex}</code>
-                <strong>{chunk.sectionTitle || 'Untitled'}</strong>
-                <span>{chunk.tokenCount}</span>
-                <StatusBadge status={chunk.embeddingStatus} />
-                <p>{previewText(chunk.content)}</p>
-                <button className="compactButton" onClick={() => onAddEvalCase(chunk)}>
-                  Add
-                </button>
+              <div key={chunk.id}>
+                <div className="chunkRow">
+                  <code>#{chunk.chunkIndex}</code>
+                  <strong>{chunk.sectionTitle || 'Untitled'}</strong>
+                  <span>{chunk.tokenCount}</span>
+                  <StatusBadge status={chunk.embeddingStatus} />
+                  <p>{previewText(chunk.content)}</p>
+                  <button
+                    className="compactButton"
+                    onClick={() => setDetailChunkId(detailChunkId === chunk.id ? '' : chunk.id)}
+                  >
+                    {detailChunkId === chunk.id ? 'Close' : 'Detail'}
+                  </button>
+                  <button className="compactButton" onClick={() => onAddEvalCase(chunk)}>
+                    Add
+                  </button>
+                </div>
+                {detailChunk && detailChunk.id === chunk.id && (
+                  <div className="chunkDetail">
+                    <div className="chunkDetailRow">
+                      <strong>Content:</strong>
+                      <pre>{chunk.content}</pre>
+                    </div>
+                    <div className="chunkDetailMeta">
+                      <span><strong>ID:</strong> {chunk.id}</span>
+                      <span><strong>Doc ID:</strong> {chunk.documentId}</span>
+                      <span><strong>Token count:</strong> {chunk.tokenCount}</span>
+                      <span><strong>Embedding model:</strong> {chunk.embeddingModel || 'N/A'}</span>
+                      <span><strong>Embedding latency:</strong> {chunk.embeddingLatencyMs != null ? `${chunk.embeddingLatencyMs}ms` : 'N/A'}</span>
+                      <span><strong>Created at:</strong> {chunk.createdAt}</span>
+                    </div>
+                    <div className="chunkDetailRow">
+                      <strong>Metadata:</strong>
+                      <pre>{prettyJson(chunk.metadata)}</pre>
+                    </div>
+                    <div className="chunkDetailActions">
+                      {onDeleteChunk && (
+                        <button
+                          className="compactButton deleteButton"
+                          onClick={() => {
+                            if (window.confirm(`Delete chunk #${chunk.chunkIndex}?`)) {
+                              onDeleteChunk(chunk.id);
+                              setDetailChunkId('');
+                            }
+                          }}
+                          title="Delete chunk"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -1507,15 +1656,105 @@ function RagEvalTab({
         )}
       </div>
       {report && (
-        <section className="evalReport">
-          <div className="evalMetrics">
-            <StatusBadge status={`top1 ${(report.top1HitRate * 100).toFixed(0)}%`} />
-            <StatusBadge status={`topK ${(report.topKHitRate * 100).toFixed(0)}%`} />
-            <StatusBadge status={`${report.failures.length} failures`} />
-          </div>
-          <JsonBlock value={report} />
-        </section>
+        <EvalReportView report={report} />
       )}
+    </section>
+  );
+}
+
+function EvalReportView({ report }: { report: RagEvalReport }) {
+  const [expandedCase, setExpandedCase] = useState<string | null>(null);
+
+  const top1Color = report.top1HitRate >= 0.8 ? '#16a34a' : report.top1HitRate >= 0.5 ? '#ca8a04' : '#dc2626';
+  const topKColor = report.topKHitRate >= 0.8 ? '#16a34a' : report.topKHitRate >= 0.5 ? '#ca8a04' : '#dc2626';
+
+  return (
+    <section className="evalReport">
+      <div className="evalSummary">
+        <div className="evalSummaryStats">
+          <div className="evalStatCard">
+            <span className="evalStatValue" style={{ color: top1Color }}>{(report.top1HitRate * 100).toFixed(0)}%</span>
+            <span className="evalStatLabel">Top-1 Hit Rate</span>
+            <span className="evalStatDetail">{report.top1Hits}/{report.totalCases} cases</span>
+          </div>
+          <div className="evalStatCard">
+            <span className="evalStatValue" style={{ color: topKColor }}>{(report.topKHitRate * 100).toFixed(0)}%</span>
+            <span className="evalStatLabel">Top-{report.topK} Hit Rate</span>
+            <span className="evalStatDetail">{report.topKHits}/{report.totalCases} cases</span>
+          </div>
+          <div className="evalStatCard">
+            <span className="evalStatValue" style={{ color: report.failures.length > 0 ? '#dc2626' : '#16a34a' }}>{report.failures.length}</span>
+            <span className="evalStatLabel">Failures</span>
+            <span className="evalStatDetail">{report.failures.length === 0 ? 'All passed' : 'Need review'}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="evalCaseResults">
+        {report.results.map((result, index) => {
+          const isExpanded = expandedCase === `${index}`;
+          const isFailure = !result.topKHit;
+
+          return (
+            <div
+              key={index}
+              className={`evalCaseResultCard ${isFailure ? 'evalResultFail' : 'evalResultPass'} ${isExpanded ? 'expanded' : ''}`}
+            >
+              <div className="evalResultHeader" onClick={() => setExpandedCase(isExpanded ? null : `${index}`)} role="button" tabIndex={0}>
+                <div className="evalResultQ">
+                  <span className="evalResultIndex">#{index + 1}</span>
+                  <strong>{result.question}</strong>
+                </div>
+                <div className="evalResultBadges">
+                  <StatusBadge status={result.top1Hit ? 'Top-1 HIT' : 'Top-1 MISS'} />
+                  <StatusBadge status={result.topKHit ? 'Top-K HIT' : 'Top-K MISS'} />
+                  <span className={`evalExpandIcon ${isExpanded ? 'open' : ''}`}>
+                    &#9660;
+                  </span>
+                </div>
+              </div>
+
+              {isExpanded && (
+                <div className="evalResultDetail">
+                  <div className="evalResultMeta">
+                    <span><strong>Expected doc:</strong> {shortId(result.expectedDocumentId)}</span>
+                    {result.expectedChunkIndex != null && (
+                      <span><strong>Expected chunk:</strong> #{result.expectedChunkIndex}</span>
+                    )}
+                    <span><strong>Retrieved:</strong> {result.retrieved.length} chunks</span>
+                  </div>
+
+                  <div className="evalRetrievedList">
+                    <div className="evalRetrievedHeader">
+                      <span>#</span>
+                      <span>Section</span>
+                      <span>Score</span>
+                      <span>Retrieval</span>
+                      <span>Rerank</span>
+                    </div>
+                    {result.retrieved.map((retrieved, ri) => (
+                      <div key={ri} className={`evalRetrievedRow ${retrieved.chunk.chunkIndex === result.expectedChunkIndex ? 'evalExpectedMatch' : ''}`}>
+                        <span>#{retrieved.chunk.chunkIndex}</span>
+                        <strong>{retrieved.chunk.sectionTitle || 'Untitled'}</strong>
+                        <span>{formatScore(retrieved.score)}</span>
+                        <span>{formatScore(retrieved.retrievalScore)}</span>
+                        <span>{formatScore(retrieved.rerankScore)}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <details className="evalTraceToggle">
+                    <summary>View trace</summary>
+                    <div className="evalTraceContent">
+                      <JsonBlock value={result.trace} />
+                    </div>
+                  </details>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </section>
   );
 }

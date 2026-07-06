@@ -1,0 +1,5 @@
+{"type":"server-started","port":54198,"host":"127.0.0.1","url_host":"localhost","url":"http://localhost:54198","screen_dir":"/home/dd/lab/customer-support-agent/.superpowers/brainstorm/12465-1783321796"}
+{"type":"screen-added","file":"/home/dd/lab/customer-support-agent/.superpowers/brainstorm/12465-1783321796/data-model.html"}
+{"type":"screen-added","file":"/home/dd/lab/customer-support-agent/.superpowers/brainstorm/12465-1783321796/page-layout.html"}
+{"type":"screen-added","file":"/home/dd/lab/customer-support-agent/.superpowers/brainstorm/12465-1783321796/eval-flow.html"}
+{"type":"server-stopped","reason":"idle timeout"}

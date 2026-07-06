@@ -576,7 +576,7 @@ button:disabled {
 
 .ingestionRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 12px;
   align-items: start;
   padding: 11px;
@@ -629,7 +629,7 @@ button:disabled {
 
 .chunkHeader {
   display: grid;
-  grid-template-columns: 52px minmax(80px, 0.8fr) 52px 76px minmax(0, 1.6fr) 64px;
+  grid-template-columns: 52px minmax(80px, 0.8fr) 52px 76px minmax(0, 1.6fr) 58px 58px;
   gap: 8px;
   align-items: center;
   color: #64748b;
@@ -642,7 +642,7 @@ button:disabled {
 
 .chunkRow {
   display: grid;
-  grid-template-columns: 52px minmax(80px, 0.8fr) 52px 76px minmax(0, 1.6fr) 64px;
+  grid-template-columns: 52px minmax(80px, 0.8fr) 52px 76px minmax(0, 1.6fr) 58px 58px;
   gap: 8px;
   align-items: start;
   padding: 10px 12px;
@@ -673,6 +673,77 @@ button:disabled {
 
 .chunkRow p {
   color: #475467;
+}
+
+.deleteButton {
+  border-color: transparent !important;
+  color: #dc2626 !important;
+  height: 26px !important;
+  width: 26px !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border-radius: 5px !important;
+  opacity: 0.55;
+  transition: opacity 0.15s, background 0.15s !important;
+}
+
+.deleteButton:hover {
+  opacity: 1;
+  background: #fef2f2 !important;
+  border-color: #fecaca !important;
+}
+
+.chunkDetail {
+  margin: -4px 0 8px 0;
+  padding: 12px 14px;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background: #f8faff;
+  display: grid;
+  gap: 10px;
+}
+
+.chunkDetailRow {
+  display: grid;
+  gap: 4px;
+}
+
+.chunkDetailRow strong {
+  font-size: 12px;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.chunkDetailRow pre {
+  margin: 0;
+  padding: 8px 10px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  max-height: 200px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #1e293b;
+}
+
+.chunkDetailMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 12px;
+  color: #475569;
+}
+
+.chunkDetailActions {
+  display: flex;
+  gap: 8px;
+  padding-top: 4px;
 }
 
 .pagination {
@@ -793,13 +864,202 @@ button:disabled {
 
 .evalReport {
   display: grid;
-  gap: 12px;
+  gap: 16px;
 }
 
-.evalMetrics {
+.evalSummaryStats {
   display: flex;
-  gap: 8px;
+  gap: 12px;
   flex-wrap: wrap;
+}
+
+.evalStatCard {
+  flex: 1;
+  min-width: 140px;
+  display: grid;
+  gap: 4px;
+  padding: 16px 20px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  text-align: center;
+}
+
+.evalStatValue {
+  font-size: 28px;
+  font-weight: 780;
+  line-height: 1.1;
+}
+
+.evalStatLabel {
+  font-size: 13px;
+  color: #475569;
+  font-weight: 640;
+}
+
+.evalStatDetail {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.evalCaseResults {
+  display: grid;
+  gap: 10px;
+}
+
+.evalCaseResultCard {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+  overflow: hidden;
+  transition: box-shadow 0.15s;
+}
+
+.evalCaseResultCard:hover {
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+
+.evalResultFail {
+  border-left: 3px solid #dc2626;
+}
+
+.evalResultPass {
+  border-left: 3px solid #16a34a;
+}
+
+.evalResultHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.evalResultQ {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.evalResultIndex {
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+  min-width: 28px;
+}
+
+.evalResultQ strong {
+  font-size: 14px;
+  color: #1e293b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.evalResultBadges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.evalExpandIcon {
+  font-size: 10px;
+  color: #94a3b8;
+  transition: transform 0.2s;
+  margin-left: 4px;
+}
+
+.evalExpandIcon.open {
+  transform: rotate(180deg);
+}
+
+.evalResultDetail {
+  display: grid;
+  gap: 12px;
+  padding: 0 14px 14px 14px;
+  border-top: 1px solid #f1f5f9;
+  padding-top: 12px;
+}
+
+.evalResultMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.evalRetrievedList {
+  display: grid;
+  gap: 6px;
+}
+
+.evalRetrievedHeader {
+  display: grid;
+  grid-template-columns: 36px minmax(80px, 1fr) 60px 60px 60px;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  background: #f8fafc;
+  border-radius: 6px;
+}
+
+.evalRetrievedRow {
+  display: grid;
+  grid-template-columns: 36px minmax(80px, 1fr) 60px 60px 60px;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid #f1f5f9;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #334155;
+}
+
+.evalRetrievedRow.evalExpectedMatch {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.evalRetrievedRow strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.evalRetrievedRow span {
+  font-size: 12px;
+}
+
+.evalTraceToggle {
+  margin-top: 4px;
+}
+
+.evalTraceToggle summary {
+  font-size: 12px;
+  color: #2563eb;
+  cursor: pointer;
+  font-weight: 600;
+  padding: 4px 0;
+}
+
+.evalTraceToggle summary:hover {
+  color: #1d4ed8;
+}
+
+.evalTraceContent {
+  margin-top: 8px;
 }
 
 .buttonRow {
@@ -1330,6 +1590,51 @@ code {
   color: #991b1b;
   border-color: #fecaca;
   background: #fef2f2;
+}
+
+/* ─── Eval page ───────────────────────────────────────────────────── */
+
+.evalTabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 1px solid #e2e8f0;
+  margin-bottom: 16px;
+}
+
+.evalTab {
+  padding: 10px 18px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #64748b;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.evalTab:hover {
+  color: #334155;
+}
+
+.evalTab.selected {
+  color: #2563eb;
+  border-bottom-color: #2563eb;
+}
+
+.badgeOk {
+  background: #f0fdf4 !important;
+  color: #16a34a !important;
+  border-color: #bbf7d0 !important;
+}
+
+.badgeFail {
+  background: #fef2f2 !important;
+  color: #dc2626 !important;
+  border-color: #fecaca !important;
 }
 
 @media (max-width: 860px) {

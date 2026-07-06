@@ -25,6 +25,7 @@ import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -178,6 +179,38 @@ public class KnowledgeBaseController {
     @PostMapping("/documents/{documentId}/embeddings")
     public EmbeddingJobResult embedDocument(@PathVariable UUID documentId) {
         return knowledgeBaseService.embedDocumentChunks(documentId);
+    }
+
+    @DeleteMapping("/{knowledgeBaseId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteKnowledgeBase(@PathVariable UUID knowledgeBaseId) {
+        knowledgeBaseService.deleteKnowledgeBase(knowledgeBaseId);
+    }
+
+    @DeleteMapping("/{knowledgeBaseId}/documents/{documentId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteDocument(
+            @PathVariable UUID knowledgeBaseId,
+            @PathVariable UUID documentId
+    ) {
+        knowledgeBaseService.deleteDocument(knowledgeBaseId, documentId);
+    }
+
+    @DeleteMapping("/ingestions/{ingestionId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteIngestion(@PathVariable UUID ingestionId) {
+        documentIngestionService.deleteIngestion(ingestionId);
+    }
+
+    @GetMapping("/chunks/{chunkId}")
+    public DocumentChunk getChunk(@PathVariable UUID chunkId) {
+        return knowledgeBaseService.getChunk(chunkId);
+    }
+
+    @DeleteMapping("/chunks/{chunkId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteChunk(@PathVariable UUID chunkId) {
+        knowledgeBaseService.deleteChunk(chunkId);
     }
 
     @GetMapping("/{knowledgeBaseId}/search")

@@ -1,0 +1,111 @@
+<h2>数据模型</h2>
+<p class="subtitle">三张新表，独立的 Eval 模块</p>
+
+<div class="section">
+  <h3>eval_dataset</h3>
+  <div class="mockup" style="text-align:left;font-size:13px">
+    <code>
+    id UUID PRIMARY KEY<br>
+    name VARCHAR(255) — 数据集名称，如 "Customer Support V2"<br>
+    description TEXT<br>
+    tenant_id VARCHAR(100)<br>
+    tags TEXT[] — 标签，便于筛选和分类<br>
+    created_at / updated_at
+    </code>
+  </div>
+</div>
+
+<div class="section">
+  <h3>eval_case</h3>
+  <div class="mockup" style="text-align:left;font-size:13px">
+    <code>
+    id UUID PRIMARY KEY<br>
+    dataset_id UUID → eval_dataset(id) ON DELETE CASCADE<br>
+    question TEXT — 用户查询<br>
+    expected_document_id UUID — 可选，检索评估用<br>
+    expected_chunk_index INT — 可选<br>
+    golden_answer TEXT — 理想答案，生成评估用<br>
+    metadata JSONB<br>
+    sort_order INT — 用例排序<br>
+    created_at / updated_at
+    </code>
+  </div>
+</div>
+
+<div class="section">
+  <h3>eval_run</h3>
+  <div class="mockup" style="text-align:left;font-size:13px">
+    <code>
+    id UUID PRIMARY KEY<br>
+    dataset_id UUID → eval_dataset(id)<br>
+    tenant_id VARCHAR(100)<br>
+    knowledge_base_ids UUID[] — 可跨 KB，空数组表示只测生成<br>
+    name VARCHAR(255) — 如 "After chunk_size=150 change"<br>
+    status VARCHAR(20) — PENDING / RUNNING / COMPLETED / FAILED<br>
+    config JSONB — 运行时配置（topK, chunk_size, embed_model等）<br>
+    metrics JSONB — 汇总指标（top1, topK, mrr, ndcg, faithfulness_avg）<br>
+    total_cases INT / passed_cases INT / failed_cases INT<br>
+    duration_ms BIGINT<br>
+    created_at / completed_at
+    </code>
+  </div>
+</div>
+
+<div class="section">
+  <h3>eval_case_result</h3>
+  <div class="mockup" style="text-align:left;font-size:13px">
+    <code>
+    id UUID PRIMARY KEY<br>
+    run_id UUID → eval_run(id) ON DELETE CASCADE<br>
+    case_id UUID → eval_case(id)<br>
+    question TEXT — 冗余，方便查看<br>
+    golden_answer TEXT<br>
+    <br>
+    ── 检索结果 ──<br>
+    retrieved_chunks JSONB — 检索到的 chunks 列表（含分数）<br>
+    top1_hit BOOLEAN<br>
+    topk_hit BOOLEAN<br>
+    mrr DOUBLE PRECISION<br>
+    ndcg DOUBLE PRECISION<br>
+    recall_at_k DOUBLE PRECISION<br>
+    <br>
+    ── 生成评估（LLM Judge） ──<br>
+    generated_answer TEXT — LLM 基于检索结果生成的回答<br>
+    faithfulness_score DOUBLE — 1-5<br>
+    answer_relevance_score DOUBLE — 1-5<br>
+    judge_reasoning TEXT — Judge 的评分理由<br>
+    <br>
+    latency_ms BIGINT<br>
+    created_at
+    </code>
+  </div>
+</div>
+
+<div class="section">
+  <h3>架构关系</h3>
+  <div class="mockup" style="text-align:left;padding:16px">
+    <pre style="font-size:13px;line-height:1.8">
+   eval_dataset ──1:N──→ eval_case
+        │
+        │
+        └─── eval_run ──1:N──→ eval_case_result
+                │
+                │ (引用 KB，但通过 knowledge_base_ids[]
+                │  而不是 FK，保持独立)
+                │
+          KnowledgeBase (外部)
+    </pre>
+  </div>
+</div>
+
+<div class="pros-cons">
+  <div class="pros">
+    <h4>设计要点</h4>
+    <ul>
+      <li>eval 不通过 FK 依赖 KB，knowledge_base_ids 是数组</li>
+      <li>跑 eval 时 snapshot 当前检索结果 + Judge 评分</li>
+      <li>跑多次可对比不同配置下的指标变化</li>
+      <li>LLM Judge 用结构化 output，强制 JSON 格式</li>
+    </ul>
+  </div>
+</div>

@@ -340,6 +340,13 @@ public class DocumentIngestionService {
                 .orElseThrow(() -> new IllegalArgumentException("Document ingestion not found: " + ingestionId));
     }
 
+    public void deleteIngestion(UUID ingestionId) {
+        DocumentIngestion ingestion = ingestionStore.findById(ingestionId)
+                .orElseThrow(() -> new IllegalArgumentException("Document ingestion not found: " + ingestionId));
+        deleteOldFile(ingestion.storagePath());
+        ingestionStore.deleteById(ingestionId);
+    }
+
     private DocumentIngestion updateState(
             DocumentIngestion ingestion,
             DocumentIngestionStatus status,

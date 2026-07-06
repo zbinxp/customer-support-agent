@@ -1,0 +1,111 @@
+<h2>页面布局 &amp; 导航</h2>
+<p class="subtitle">独立 Eval 页面，不在 KB 内</p>
+
+<div class="section">
+  <h3>Sidebar 导航</h3>
+  <div class="mockup" style="text-align:left;max-width:400px">
+    <div style="display:flex;flex-direction:column;gap:4px;padding:12px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;font-size:14px">
+      <div>📊  Dashboard</div>
+      <div>💬  Console</div>
+      <div>🛠   Tools</div>
+      <div>✅  Approvals</div>
+      <div>📚  Knowledge Base</div>
+      <div style="font-weight:700;color:#2563eb;background:#eff6ff;padding:8px 12px;border-radius:6px;margin:0 -8px">
+        📋  <u>Eval</u>
+      </div>
+      <div style="padding-left:24px;font-size:13px;color:#64748b;display:flex;flex-direction:column;gap:3px">
+        <span style="color:#2563eb">▸  Datasets</span>
+        <span>▸  Run History</span>
+      </div>
+      <div>🔍  Audit</div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Datasets 页（默认落地页）</h3>
+  <div class="mockup" style="text-align:left">
+    <div style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid #e2e8f0;background:#f8fafc">
+        <div>
+          <strong style="font-size:15px">Eval Datasets</strong>
+          <span style="color:#64748b;font-size:12px;margin-left:10px">4 datasets</span>
+        </div>
+        <button class="mock-button">+ New Dataset</button>
+      </div>
+      <div style="display:grid;gap:0">
+        <div style="display:flex;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #f1f5f9;cursor:pointer">
+          <div>
+            <strong>Customer Support V2</strong>
+            <span style="color:#64748b;font-size:12px;margin-left:8px">25 cases · Updated 2d ago</span>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span style="background:#f0fdf4;color:#16a34a;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600">active</span>
+            <span style="color:#94a3b8">▶</span>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #f1f5f9;cursor:pointer">
+          <div>
+            <strong>Shipping FAQ</strong>
+            <span style="color:#64748b;font-size:12px;margin-left:8px">12 cases · Updated 5d ago</span>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span style="background:#f1f5f9;color:#475569;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600">draft</span>
+            <span style="color:#94a3b8">▶</span>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;padding:12px 16px;cursor:pointer">
+          <div>
+            <strong>Returns & Refunds</strong>
+            <span style="color:#64748b;font-size:12px;margin-left:8px">8 cases · Updated 1h ago</span>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span style="background:#f0fdf4;color:#16a34a;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600">active</span>
+            <span style="color:#94a3b8">▶</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>单个 Dataset — 子页面 Tabs</h3>
+  <div class="mockup" style="text-align:left">
+    <div style="display:flex;gap:0;border-bottom:1px solid #e2e8f0">
+      <div style="padding:10px 16px;border-bottom:2px solid #2563eb;font-weight:600;font-size:13px;color:#2563eb">Cases</div>
+      <div style="padding:10px 16px;font-size:13px;color:#64748b">Run Eval</div>
+      <div style="padding:10px 16px;font-size:13px;color:#64748b">History</div>
+    </div>
+  </div>
+  <p style="margin-top:8px;color:#475569;font-size:13px">
+    <strong>Cases</strong> — 浏览/添加/编辑/导入 test cases<br>
+    <strong>Run Eval</strong> — 选择 KB、配置参数、开始运行、实时进度<br>
+    <strong>History</strong> — 历史运行列表 + 对比
+  </p>
+</div>
+
+<div class="section">
+  <h3>流程</h3>
+  <div class="mockup" style="text-align:left;padding:12px;font-size:13px;line-height:1.8">
+  <pre>
+  创建 Dataset ─→ 添加 Cases ─→ Run Eval ─→ 查看结果
+       │               │            │            │
+       │         手动录入/     选择 KB +      summary metrics
+       │         CSV 导入/     topK 配置        + per-case 详情
+       │         从 KB 生成                     + LLM Judge 评分
+       │                                       + trace
+  </pre>
+  </div>
+</div>
+
+<div class="pros-cons">
+  <div class="pros">
+    <h4>关键设计点</h4>
+    <ul>
+      <li>Eval 不藏在 KB 里 — 独立页面入口</li>
+      <li>Datasets 列表页作为默认落地页</li>
+      <li>每个 dataset 的 3 个子 tab，清晰分工</li>
+    </ul>
+  </div>
+</div>

@@ -13,4 +13,6 @@ public interface KnowledgeBaseStore {
     Optional<KnowledgeBase> findById(UUID id);
 
     List<KnowledgeBase> findByTenantId(String tenantId);
+
+    void deleteById(UUID id);
 }

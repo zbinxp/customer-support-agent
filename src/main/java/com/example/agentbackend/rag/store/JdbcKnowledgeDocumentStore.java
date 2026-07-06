@@ -86,6 +86,11 @@ public class JdbcKnowledgeDocumentStore implements KnowledgeDocumentStore {
         return rows.stream().findFirst();
     }
 
+    @Override
+    public void deleteById(UUID id) {
+        jdbcTemplate.update("DELETE FROM knowledge_document WHERE id = ?", id);
+    }
+
     private KnowledgeDocument row(ResultSet rs) throws java.sql.SQLException {
         return new KnowledgeDocument(
                 uuid(rs, "id"),

@@ -1,0 +1,167 @@
+<h2>Run Eval 流程 + LLM Judge</h2>
+<p class="subtitle">选中 dataset → 配置 → 运行 → 出结果</p>
+
+<div class="section">
+  <h3>Step 1: 配置运行</h3>
+  <div class="mockup" style="text-align:left;padding:16px">
+    <div style="display:grid;gap:14px;max-width:480px">
+      <div>
+        <div style="font-size:12px;font-weight:600;color:#475569;margin-bottom:4px">Knowledge Bases</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <span style="background:#eff6ff;color:#2563eb;padding:4px 10px;border-radius:4px;font-size:12px;border:1px solid #bfdbfe">Support Policy KB ✕</span>
+          <span style="background:#f8fafc;color:#94a3b8;padding:4px 10px;border-radius:4px;font-size:12px;border:1px dashed #cbd5e1">+ Add KB</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:12px">
+        <div style="flex:1">
+          <div style="font-size:12px;font-weight:600;color:#475569;margin-bottom:4px">Top-K</div>
+          <input class="mock-input" value="5" style="width:80px">
+        </div>
+        <div style="flex:1">
+          <div style="font-size:12px;font-weight:600;color:#475569;margin-bottom:4px">Chunk Size</div>
+          <input class="mock-input" value="120" style="width:80px">
+        </div>
+        <div style="flex:1">
+          <div style="font-size:12px;font-weight:600;color:#475569;margin-bottom:4px">Overlap</div>
+          <input class="mock-input" value="20" style="width:80px">
+        </div>
+      </div>
+      <div>
+        <div style="font-size:12px;font-weight:600;color:#475569;margin-bottom:4px">Eval Mode</div>
+        <div style="display:flex;gap:10px">
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px">
+            <input type="radio" checked> Retrieval Only
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px">
+            <input type="radio"> Retrieval + Generation
+          </label>
+        </div>
+      </div>
+      <div>
+        <button class="mock-button" style="background:#2563eb;color:white;border:none;padding:8px 20px;border-radius:6px;font-weight:600">
+          ▶ Run Eval
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Step 2: 实时进度</h3>
+  <div class="mockup" style="text-align:left;padding:12px">
+    <div style="display:grid;gap:8px">
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:#475569">
+        <span>Running 8/25 cases…</span>
+        <span>68%</span>
+      </div>
+      <div style="height:6px;background:#e2e8f0;border-radius:999px;overflow:hidden">
+        <div style="width:68%;height:100%;background:#2563eb;border-radius:999px"></div>
+      </div>
+      <div style="display:flex;gap:16px;font-size:11px;color:#94a3b8">
+        <span>Top-1 hit so far: 62%</span>
+        <span>Top-K hit so far: 87%</span>
+        <span>Avg faithfulness: 4.2</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Step 3: 结果概览</h3>
+  <div style="display:flex;gap:12px;flex-wrap:wrap">
+    <div style="flex:1;min-width:120px;padding:14px;border:1px solid #e2e8f0;border-radius:8px;text-align:center;background:#ffffff">
+      <div style="font-size:24px;font-weight:700;color:#16a34a">84%</div>
+      <div style="font-size:12px;color:#64748b;margin-top:2px">Hit Rate @ 5</div>
+    </div>
+    <div style="flex:1;min-width:120px;padding:14px;border:1px solid #e2e8f0;border-radius:8px;text-align:center;background:#ffffff">
+      <div style="font-size:24px;font-weight:700;color:#2563eb">0.72</div>
+      <div style="font-size:12px;color:#64748b;margin-top:2px">MRR</div>
+    </div>
+    <div style="flex:1;min-width:120px;padding:14px;border:1px solid #e2e8f0;border-radius:8px;text-align:center;background:#ffffff">
+      <div style="font-size:24px;font-weight:700;color:#2563eb">0.81</div>
+      <div style="font-size:12px;color:#64748b;margin-top:2px">NDCG @ 5</div>
+    </div>
+    <div style="flex:1;min-width:120px;padding:14px;border:1px solid #e2e8f0;border-radius:8px;text-align:center;background:#ffffff">
+      <div style="font-size:24px;font-weight:700;color:#16a34a">4.3</div>
+      <div style="font-size:12px;color:#64748b;margin-top:2px">Faithfulness</div>
+    </div>
+    <div style="flex:1;min-width:120px;padding:14px;border:1px solid #e2e8f0;border-radius:8px;text-align:center;background:#ffffff">
+      <div style="font-size:24px;font-weight:700;color:#ca8a04">3.8</div>
+      <div style="font-size:12px;color:#64748b;margin-top:2px">Answer Relevance</div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>LLM Judge Prompt (结构化输出)</h3>
+  <div class="mockup" style="text-align:left;font-size:12px;padding:12px">
+    <pre style="line-height:1.6">
+You are an expert RAG evaluator. Score the generated answer.
+
+## Query
+{question}
+
+## Retrieved Context
+{retrieved_chunks}
+
+## Golden Answer (ground truth)
+{golden_answer}
+
+## Generated Answer
+{generated_answer}
+
+Respond in JSON:
+{
+  "faithfulness_score": 1-5,        // Is the answer grounded in the retrieved context?
+  "faithfulness_reasoning": "...",   // Explain specific claims that are/aren't supported
+  "answer_relevance_score": 1-5,    // Does the answer address the user's question?
+  "relevance_reasoning": "...",
+  "overall_score": 1-5
+}
+    </pre>
+  </div>
+</div>
+
+<div class="section">
+  <h3>All Runs 页面</h3>
+  <div class="mockup" style="text-align:left">
+    <div style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden">
+      <div style="display:grid;grid-template-columns:1.2fr 0.8fr 0.6fr 0.5fr 0.5fr 0.5fr auto;gap:8px;padding:10px 14px;background:#f8fafc;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase">
+        <span>Dataset</span>
+        <span>Config</span>
+        <span>HR@5</span>
+        <span>MRR</span>
+        <span>Faith</span>
+        <span>Date</span>
+        <span></span>
+      </div>
+      <div style="display:grid;grid-template-columns:1.2fr 0.8fr 0.6fr 0.5fr 0.5fr 0.5fr auto;gap:8px;padding:10px 14px;border-top:1px solid #f1f5f9;font-size:13px;align-items:center">
+        <span><strong>Support V2</strong></span>
+        <span style="font-size:12px;color:#64748b">chunk=120, topK=5</span>
+        <span style="color:#16a34a;font-weight:700">84%</span>
+        <span>0.72</span>
+        <span>4.3</span>
+        <span style="font-size:12px;color:#94a3b8">2h ago</span>
+        <button class="mock-button" style="font-size:11px">Compare</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1.2fr 0.8fr 0.6fr 0.5fr 0.5fr 0.5fr auto;gap:8px;padding:10px 14px;border-top:1px solid #f1f5f9;font-size:13px;align-items:center">
+        <span><strong>Support V2</strong></span>
+        <span style="font-size:12px;color:#64748b">chunk=200, topK=3</span>
+        <span style="color:#ca8a04;font-weight:700">71%</span>
+        <span>0.58</span>
+        <span>4.1</span>
+        <span style="font-size:12px;color:#94a3b8">3d ago</span>
+        <button class="mock-button" style="font-size:11px">Compare</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h4>检索指标计算</h4>
+  <p style="font-size:13px;color:#475569">
+  <strong>MRR</strong> — 第一个相关 chunk 的倒数排名。如果第一个相关的结果在 rank 2，MRR = 1/2 = 0.5<br>
+  <strong>NDCG@K</strong> — 考虑排名的累积增益，binary relevance（chunkIndex 匹配=1，否则=0）<br>
+  <strong>Recall@K</strong> — 预期 chunk 是否在前 K 个结果中（等价于 Hit Rate，但文档级可用多个相关 chunk）
+  </p>
+</div>

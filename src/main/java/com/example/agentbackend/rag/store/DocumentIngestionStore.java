@@ -15,4 +15,6 @@ public interface DocumentIngestionStore {
     List<DocumentIngestion> findByKnowledgeBaseId(UUID knowledgeBaseId);
 
     List<DocumentIngestion> findReadyByDocumentId(UUID documentId);
+
+    void deleteById(UUID id);
 }

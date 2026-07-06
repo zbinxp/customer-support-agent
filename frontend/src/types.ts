@@ -304,3 +304,66 @@ export type SendMessageResponse = {
   assistantMessage: Message;
   agentRun: AgentRunSummary;
 };
+
+// ─── Evaluation types ────────────────────────────────────────────────────
+
+export type EvalDataset = {
+  id: string;
+  name: string;
+  description?: string;
+  tenantId: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type EvalCase = {
+  id: string;
+  datasetId: string;
+  question: string;
+  expectedDocumentId?: string;
+  expectedChunkIndex?: number;
+  goldenAnswer?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type EvalRunStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+export type EvalMode = 'RETRIEVAL_ONLY' | 'GENERATION_ONLY' | 'RETRIEVAL_PLUS_GENERATION';
+
+export type EvalRun = {
+  id: string;
+  datasetId: string;
+  tenantId: string;
+  name?: string;
+  knowledgeBaseIds: string[];
+  status: EvalRunStatus;
+  config: Record<string, unknown>;
+  metrics: Record<string, unknown>;
+  totalCases: number;
+  passedCases: number;
+  failedCases: number;
+  durationMs: number;
+  createdAt: string;
+  completedAt?: string;
+};
+
+export type EvalCaseResult = {
+  id: string;
+  runId: string;
+  caseId: string;
+  question: string;
+  goldenAnswer?: string;
+  retrievedChunks: Array<Record<string, unknown>>;
+  top1Hit: boolean;
+  topKHit: boolean;
+  mrr: number;
+  ndcg: number;
+  recallAtK: number;
+  generatedAnswer?: string;
+  faithfulnessScore?: number;
+  answerRelevanceScore?: number;
+  judgeReasoning?: string;
+  errorMessage?: string;
+  latencyMs: number;
+  createdAt: string;
+};

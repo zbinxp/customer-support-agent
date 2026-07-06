@@ -129,6 +129,11 @@ public class JdbcDocumentIngestionStore implements DocumentIngestionStore {
         );
     }
 
+    @Override
+    public void deleteById(UUID id) {
+        jdbcTemplate.update("DELETE FROM document_ingestion WHERE id = ?", id);
+    }
+
     private DocumentIngestion row(ResultSet rs) throws java.sql.SQLException {
         String errorStage = rs.getString("error_stage");
         return new DocumentIngestion(

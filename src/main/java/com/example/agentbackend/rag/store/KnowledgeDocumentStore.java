@@ -13,4 +13,6 @@ public interface KnowledgeDocumentStore {
     List<KnowledgeDocument> findByKnowledgeBaseId(UUID knowledgeBaseId);
 
     Optional<KnowledgeDocument> findById(UUID id);
+
+    void deleteById(UUID id);
 }

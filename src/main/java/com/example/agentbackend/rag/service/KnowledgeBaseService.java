@@ -4,6 +4,7 @@ import com.example.agentbackend.rag.domain.ChunkEmbeddingStatus;
 import com.example.agentbackend.rag.domain.DocumentChunk;
 import com.example.agentbackend.rag.domain.DocumentStatus;
 import com.example.agentbackend.rag.domain.DocumentSourceType;
+import com.example.agentbackend.rag.domain.DocumentIngestion;
 import com.example.agentbackend.rag.domain.KnowledgeBase;
 import com.example.agentbackend.rag.domain.KnowledgeDocument;
 import com.example.agentbackend.rag.model.EmbeddingRequest;
@@ -16,6 +17,7 @@ import com.example.agentbackend.rag.rerank.RerankResult;
 import com.example.agentbackend.rag.rewrite.QueryRewriteRequest;
 import com.example.agentbackend.rag.rewrite.QueryRewriteResult;
 import com.example.agentbackend.rag.store.DocumentChunkStore;
+import com.example.agentbackend.rag.store.DocumentIngestionStore;
 import com.example.agentbackend.rag.store.KnowledgeBaseStore;
 import com.example.agentbackend.rag.store.KnowledgeDocumentStore;
 import org.slf4j.Logger;
@@ -36,6 +38,7 @@ public class KnowledgeBaseService {
     private final KnowledgeBaseStore knowledgeBaseStore;
     private final KnowledgeDocumentStore documentStore;
     private final DocumentChunkStore chunkStore;
+    private final DocumentIngestionStore ingestionStore;
     private final DocumentChunker documentChunker;
     private final EmbeddingModelClient embeddingModelClient;
     private final QueryRewriteService queryRewriteService;
@@ -45,6 +48,7 @@ public class KnowledgeBaseService {
             KnowledgeBaseStore knowledgeBaseStore,
             KnowledgeDocumentStore documentStore,
             DocumentChunkStore chunkStore,
+            DocumentIngestionStore ingestionStore,
             DocumentChunker documentChunker,
             EmbeddingModelClient embeddingModelClient,
             QueryRewriteService queryRewriteService,
@@ -53,6 +57,7 @@ public class KnowledgeBaseService {
         this.knowledgeBaseStore = knowledgeBaseStore;
         this.documentStore = documentStore;
         this.chunkStore = chunkStore;
+        this.ingestionStore = ingestionStore;
         this.documentChunker = documentChunker;
         this.embeddingModelClient = embeddingModelClient;
         this.queryRewriteService = queryRewriteService;
@@ -183,6 +188,53 @@ public class KnowledgeBaseService {
 
     public void deleteChunksByIds(List<UUID> chunkIds) {
         chunkStore.deleteAllById(chunkIds);
+    }
+
+    public void deleteKnowledgeBase(UUID knowledgeBaseId) {
+        KnowledgeBase knowledgeBase = knowledgeBaseStore.findById(knowledgeBaseId)
+                .orElseThrow(() -> new KnowledgeBaseNotFoundException(knowledgeBaseId));
+
+        // Collect and delete files from disk before cascade-deleting the KB
+        List<DocumentIngestion> ingestions = ingestionStore.findByKnowledgeBaseId(knowledgeBaseId);
+        for (DocumentIngestion ingestion : ingestions) {
+            deleteFile(ingestion.storagePath());
+        }
+
+        knowledgeBaseStore.deleteById(knowledgeBaseId);
+    }
+
+    public void deleteDocument(UUID knowledgeBaseId, UUID documentId) {
+        KnowledgeBase knowledgeBase = knowledgeBaseStore.findById(knowledgeBaseId)
+                .orElseThrow(() -> new KnowledgeBaseNotFoundException(knowledgeBaseId));
+
+        KnowledgeDocument document = documentStore.findById(documentId)
+                .orElseThrow(() -> new IllegalArgumentException("Document not found: " + documentId));
+        if (!document.knowledgeBaseId().equals(knowledgeBaseId)) {
+            throw new IllegalArgumentException("Document does not belong to this knowledge base");
+        }
+
+        // Collect and delete files from disk
+        List<DocumentIngestion> docIngestions = ingestionStore.findByKnowledgeBaseId(knowledgeBaseId).stream()
+                .filter(ingestion -> documentId.equals(ingestion.documentId()))
+                .toList();
+        for (DocumentIngestion ingestion : docIngestions) {
+            deleteFile(ingestion.storagePath());
+        }
+
+        // Delete ingestions referencing this document, then the document (cascade deletes chunks)
+        docIngestions.forEach(ingestion -> ingestionStore.deleteById(ingestion.id()));
+        documentStore.deleteById(documentId);
+    }
+
+    public DocumentChunk getChunk(UUID chunkId) {
+        return chunkStore.findById(chunkId)
+                .orElseThrow(() -> new IllegalArgumentException("Chunk not found: " + chunkId));
+    }
+
+    public void deleteChunk(UUID chunkId) {
+        chunkStore.findById(chunkId)
+                .orElseThrow(() -> new IllegalArgumentException("Chunk not found: " + chunkId));
+        chunkStore.deleteById(chunkId);
     }
 
     public DocumentImportResult replaceDocumentChunks(
@@ -420,5 +472,16 @@ public class KnowledgeBaseService {
 
     private double round(double value) {
         return Math.round(value * 10_000.0) / 10_000.0;
+    }
+
+    private void deleteFile(String storagePath) {
+        if (storagePath == null || storagePath.isBlank()) {
+            return;
+        }
+        try {
+            java.nio.file.Files.deleteIfExists(java.nio.file.Path.of(storagePath));
+        } catch (java.io.IOException ignored) {
+            // non-critical: best-effort cleanup
+        }
     }
 }

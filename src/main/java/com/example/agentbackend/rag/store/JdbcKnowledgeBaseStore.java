@@ -77,6 +77,11 @@ public class JdbcKnowledgeBaseStore implements KnowledgeBaseStore {
         );
     }
 
+    @Override
+    public void deleteById(UUID id) {
+        jdbcTemplate.update("DELETE FROM knowledge_base WHERE id = ?", id);
+    }
+
     private KnowledgeBase row(ResultSet rs) throws java.sql.SQLException {
         return new KnowledgeBase(
                 uuid(rs, "id"),

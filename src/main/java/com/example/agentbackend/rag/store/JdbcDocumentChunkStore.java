@@ -11,6 +11,7 @@ import java.sql.ResultSet;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -71,6 +72,26 @@ public class JdbcDocumentChunkStore implements DocumentChunkStore {
     public List<DocumentChunk> saveAll(List<DocumentChunk> documentChunks) {
         documentChunks.forEach(this::save);
         return List.copyOf(documentChunks);
+    }
+
+    @Override
+    public Optional<DocumentChunk> findById(UUID id) {
+        List<DocumentChunk> rows = jdbcTemplate.query("""
+                        SELECT id, knowledge_base_id, document_id, tenant_id, chunk_index, section_title,
+                               content, token_count, embedding_model, embedding_status, embedding_latency_ms,
+                               metadata_json::text AS metadata_json, embedding::text AS embedding, created_at
+                        FROM document_chunk
+                        WHERE id = ?
+                        """,
+                (rs, rowNum) -> row(rs),
+                id
+        );
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public void deleteById(UUID id) {
+        jdbcTemplate.update("DELETE FROM document_chunk WHERE id = ?", id);
     }
 
     @Override

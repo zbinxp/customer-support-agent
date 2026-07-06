@@ -11,6 +11,11 @@ import type {
   DocumentImportResult,
   DocumentSourceType,
   EmbeddingJobResult,
+  EvalCase,
+  EvalCaseResult,
+  EvalDataset,
+  EvalMode,
+  EvalRun,
   ExecuteToolRequest,
   HealthResponse,
   KnowledgeBase,
@@ -218,6 +223,30 @@ export async function embedDocument(documentId: string): Promise<EmbeddingJobRes
   return response.data;
 }
 
+export async function deleteKnowledgeBase(knowledgeBaseId: string): Promise<void> {
+  await http.delete(`/api/knowledge-bases/${knowledgeBaseId}`);
+}
+
+export async function deleteKnowledgeDocument(
+  knowledgeBaseId: string,
+  documentId: string
+): Promise<void> {
+  await http.delete(`/api/knowledge-bases/${knowledgeBaseId}/documents/${documentId}`);
+}
+
+export async function deleteDocumentIngestion(ingestionId: string): Promise<void> {
+  await http.delete(`/api/knowledge-bases/ingestions/${ingestionId}`);
+}
+
+export async function getDocumentChunk(chunkId: string): Promise<DocumentChunk> {
+  const response = await http.get<DocumentChunk>(`/api/knowledge-bases/chunks/${chunkId}`);
+  return response.data;
+}
+
+export async function deleteDocumentChunk(chunkId: string): Promise<void> {
+  await http.delete(`/api/knowledge-bases/chunks/${chunkId}`);
+}
+
 export async function searchKnowledgeBase(
   knowledgeBaseId: string,
   tenantId: string,
@@ -253,5 +282,93 @@ export async function evaluateKnowledgeBase(
     topK,
     cases
   });
+  return response.data;
+}
+
+// ─── Eval API ────────────────────────────────────────────────────────────
+
+export async function getEvalDatasets(tenantId: string): Promise<EvalDataset[]> {
+  const response = await http.get<EvalDataset[]>('/api/eval/datasets', { params: { tenantId } });
+  return response.data;
+}
+
+export async function createEvalDataset(input: { name: string; description?: string; tenantId: string }): Promise<EvalDataset> {
+  const response = await http.post<EvalDataset>('/api/eval/datasets', input);
+  return response.data;
+}
+
+export async function getEvalDataset(id: string): Promise<EvalDataset> {
+  const response = await http.get<EvalDataset>(`/api/eval/datasets/${id}`);
+  return response.data;
+}
+
+export async function updateEvalDataset(id: string, input: { name?: string; description?: string }): Promise<EvalDataset> {
+  const response = await http.put<EvalDataset>(`/api/eval/datasets/${id}`, input);
+  return response.data;
+}
+
+export async function deleteEvalDataset(id: string): Promise<void> {
+  await http.delete(`/api/eval/datasets/${id}`);
+}
+
+export async function getEvalCases(datasetId: string): Promise<EvalCase[]> {
+  const response = await http.get<EvalCase[]>(`/api/eval/datasets/${datasetId}/cases`);
+  return response.data;
+}
+
+export async function createEvalCase(datasetId: string, input: { question: string; expectedDocumentId?: string; expectedChunkIndex?: number; goldenAnswer?: string }): Promise<EvalCase> {
+  const response = await http.post<EvalCase>(`/api/eval/datasets/${datasetId}/cases`, input);
+  return response.data;
+}
+
+export async function updateEvalCase(datasetId: string, caseId: string, input: { question?: string; expectedDocumentId?: string; expectedChunkIndex?: number; goldenAnswer?: string }): Promise<EvalCase> {
+  const response = await http.put<EvalCase>(`/api/eval/datasets/${datasetId}/cases/${caseId}`, input);
+  return response.data;
+}
+
+export async function deleteEvalCase(datasetId: string, caseId: string): Promise<void> {
+  await http.delete(`/api/eval/datasets/${datasetId}/cases/${caseId}`);
+}
+
+export async function bulkImportEvalCases(datasetId: string, items: Array<{ question: string; expectedDocumentId?: string; expectedChunkIndex?: number; goldenAnswer?: string }>): Promise<EvalCase[]> {
+  const response = await http.post<EvalCase[]>(`/api/eval/datasets/${datasetId}/cases/bulk`, items);
+  return response.data;
+}
+
+export async function generateEvalCases(datasetId: string, input: { knowledgeBaseId: string; documentIds: string[]; countPerDocument: number; generateAnswers: boolean }): Promise<{ generatedCount: number }> {
+  const response = await http.post(`/api/eval/datasets/${datasetId}/generate`, input);
+  return response.data;
+}
+
+export async function startEvalRun(datasetId: string, input: { name?: string; tenantId: string; knowledgeBaseIds: string[]; topK: number; evalMode: EvalMode }): Promise<EvalRun> {
+  const response = await http.post<EvalRun>(`/api/eval/datasets/${datasetId}/runs`, input);
+  return response.data;
+}
+
+export async function listEvalRuns(tenantId: string, params?: { datasetId?: string; status?: string; page?: number; size?: string; from?: string; to?: string }): Promise<{ items: EvalRun[]; total: number }> {
+  const response = await http.get('/api/eval/runs', { params: { tenantId, ...params } });
+  return response.data;
+}
+
+export async function getEvalRun(runId: string): Promise<EvalRun> {
+  const response = await http.get<EvalRun>(`/api/eval/runs/${runId}`);
+  return response.data;
+}
+
+export async function getEvalRunResults(runId: string): Promise<EvalCaseResult[]> {
+  const response = await http.get<EvalCaseResult[]>(`/api/eval/runs/${runId}/results`);
+  return response.data;
+}
+
+export async function cancelEvalRun(runId: string): Promise<void> {
+  await http.post(`/api/eval/runs/${runId}/cancel`);
+}
+
+export async function deleteEvalRun(runId: string): Promise<void> {
+  await http.delete(`/api/eval/runs/${runId}`);
+}
+
+export async function compareEvalRuns(runIds: string[]): Promise<Array<Record<string, unknown>>> {
+  const response = await http.post<Array<Record<string, unknown>>>('/api/eval/runs/compare', runIds);
   return response.data;
 }

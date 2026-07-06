@@ -28,6 +28,14 @@ public class RagStoreMapper {
         }
     }
 
+    public String toJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            throw new IllegalArgumentException("Unable to serialize value", exception);
+        }
+    }
+
     public Map<String, Object> mapFromJson(String json) {
         if (json == null || json.isBlank()) {
             return Map.of();
@@ -36,6 +44,17 @@ public class RagStoreMapper {
             return objectMapper.readValue(json, MAP_TYPE);
         } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
             throw new IllegalArgumentException("Unable to deserialize RAG metadata", exception);
+        }
+    }
+
+    public List<Map<String, Object>> mapFromJsonList(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<Map<String, Object>>>() {});
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            throw new IllegalArgumentException("Unable to deserialize JSON list", exception);
         }
     }
 
