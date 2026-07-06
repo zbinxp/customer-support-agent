@@ -305,6 +305,24 @@ export type SendMessageResponse = {
   agentRun: AgentRunSummary;
 };
 
+// ─── Model Provider types ────────────────────────────────────────────────
+
+export type ModelProvider = {
+  id: string;
+  name: string;
+  providerType: string;
+  baseUrl: string;
+  apiKey?: string;
+  modelName: string;
+  timeoutMs: number;
+  temperature: number;
+  maxTokens: number;
+  isDefault: boolean;
+  tenantId: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
 // ─── Evaluation types ────────────────────────────────────────────────────
 
 export type EvalDataset = {

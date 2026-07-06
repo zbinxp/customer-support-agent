@@ -10,6 +10,7 @@ public record Conversation(
         String userId,
         String title,
         List<Message> messages,
+        UUID modelProviderId,
         Instant createdAt,
         Instant updatedAt
 ) {

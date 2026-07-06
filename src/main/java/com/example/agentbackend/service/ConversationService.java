@@ -11,6 +11,9 @@ import com.example.agentbackend.domain.RunEventType;
 import com.example.agentbackend.model.ChatModelRequest;
 import com.example.agentbackend.model.ChatModelResponse;
 import com.example.agentbackend.model.ModelClient;
+import com.example.agentbackend.model.ModelClientFactory;
+import com.example.agentbackend.model.ModelProvider;
+import com.example.agentbackend.model.ModelProviderService;
 import com.example.agentbackend.rag.service.KnowledgeBaseService;
 import com.example.agentbackend.rag.service.KnowledgeSearchResponse;
 import com.example.agentbackend.rag.service.KnowledgeSearchResult;
@@ -32,6 +35,8 @@ public class ConversationService {
     private final InMemoryConversationStore conversationStore;
     private final AgentRunStore agentRunStore;
     private final ModelClient modelClient;
+    private final ModelClientFactory modelClientFactory;
+    private final ModelProviderService modelProviderService;
     private final AgentMetricsService agentMetricsService;
     private final KnowledgeBaseService knowledgeBaseService;
 
@@ -39,17 +44,29 @@ public class ConversationService {
             InMemoryConversationStore conversationStore,
             AgentRunStore agentRunStore,
             ModelClient modelClient,
+            ModelClientFactory modelClientFactory,
+            ModelProviderService modelProviderService,
             AgentMetricsService agentMetricsService,
             KnowledgeBaseService knowledgeBaseService
     ) {
         this.conversationStore = conversationStore;
         this.agentRunStore = agentRunStore;
         this.modelClient = modelClient;
+        this.modelClientFactory = modelClientFactory;
+        this.modelProviderService = modelProviderService;
         this.agentMetricsService = agentMetricsService;
         this.knowledgeBaseService = knowledgeBaseService;
     }
 
-    public Conversation createConversation(String tenantId, String userId, String title) {
+    private ModelClient resolveClient(Conversation conversation) {
+        if (conversation.modelProviderId() != null) {
+            ModelProvider provider = modelProviderService.getProvider(conversation.modelProviderId());
+            return modelClientFactory.createClient(provider);
+        }
+        return modelClient;
+    }
+
+    public Conversation createConversation(String tenantId, String userId, String title, UUID modelProviderId) {
         Instant now = Instant.now();
         Conversation conversation = new Conversation(
                 UUID.randomUUID(),
@@ -57,6 +74,7 @@ public class ConversationService {
                 userId,
                 title,
                 List.of(),
+                modelProviderId,
                 now,
                 now
         );
@@ -99,7 +117,7 @@ public class ConversationService {
         ));
         agentRunStore.save(runningRun);
 
-        ChatModelResponse modelResponse = modelClient.chat(new ChatModelRequest(
+        ChatModelResponse modelResponse = resolveClient(conversation).chat(new ChatModelRequest(
                 conversation.id().toString(),
                 messagesWithUserInput
         ));
@@ -119,6 +137,7 @@ public class ConversationService {
                 conversation.userId(),
                 conversation.title(),
                 append(messagesWithUserInput, assistantMessage),
+                conversation.modelProviderId(),
                 conversation.createdAt(),
                 completedAt
         );
@@ -244,7 +263,7 @@ public class ConversationService {
             agentRunStore.save(modelRun);
             runningRun = modelRun;
 
-            modelResponse = modelClient.chat(new ChatModelRequest(
+            modelResponse = resolveClient(conversation).chat(new ChatModelRequest(
                     conversation.id().toString(),
                     List.of(systemMessage, promptMessage)
             ));
@@ -286,6 +305,7 @@ public class ConversationService {
                 conversation.userId(),
                 conversation.title(),
                 append(messagesWithUserInput, assistantMessage),
+                conversation.modelProviderId(),
                 conversation.createdAt(),
                 completedAt
         );

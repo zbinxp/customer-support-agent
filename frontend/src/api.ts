@@ -22,6 +22,7 @@ import type {
   KnowledgeDocument,
   KnowledgeSearchResponse,
   KnowledgeSearchResult,
+  ModelProvider,
   RagEvalCase,
   RagEvalReport,
   SendMessageResponse,
@@ -49,6 +50,7 @@ export async function createConversation(input: {
   tenantId: string;
   userId: string;
   title: string;
+  modelProviderId?: string;
 }): Promise<CreateConversationResponse> {
   const response = await http.post<CreateConversationResponse>('/api/conversations', input);
   return response.data;
@@ -370,5 +372,38 @@ export async function deleteEvalRun(runId: string): Promise<void> {
 
 export async function compareEvalRuns(runIds: string[]): Promise<Array<Record<string, unknown>>> {
   const response = await http.post<Array<Record<string, unknown>>>('/api/eval/runs/compare', runIds);
+  return response.data;
+}
+
+// ─── Model Provider API ────────────────────────────────────────────────
+
+export async function getModelProviders(tenantId: string): Promise<ModelProvider[]> {
+  const response = await http.get<ModelProvider[]>('/api/model-providers', { params: { tenantId } });
+  return response.data;
+}
+
+export async function createModelProvider(input: {
+  tenantId: string; name: string; providerType: string; baseUrl: string;
+  apiKey?: string; modelName: string; timeoutMs: number; temperature: number;
+  maxTokens: number; isDefault: boolean;
+}): Promise<ModelProvider> {
+  const response = await http.post<ModelProvider>('/api/model-providers', input);
+  return response.data;
+}
+
+export async function updateModelProvider(id: string, input: {
+  name?: string; baseUrl?: string; apiKey?: string; modelName?: string;
+  timeoutMs?: number; temperature?: number; maxTokens?: number; isDefault?: boolean;
+}): Promise<ModelProvider> {
+  const response = await http.put<ModelProvider>(`/api/model-providers/${id}`, input);
+  return response.data;
+}
+
+export async function deleteModelProvider(id: string): Promise<void> {
+  await http.delete(`/api/model-providers/${id}`);
+}
+
+export async function testModelProvider(id: string): Promise<{ success: boolean; response?: string; error?: string }> {
+  const response = await http.post(`/api/model-providers/${id}/test`);
   return response.data;
 }

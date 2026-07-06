@@ -42,7 +42,8 @@ public class ConversationController {
         Conversation conversation = conversationService.createConversation(
                 request.tenantId(),
                 request.userId(),
-                request.title()
+                request.title(),
+                request.modelProviderId()
         );
         return CreateConversationResponse.from(conversation);
     }
@@ -91,7 +92,8 @@ public class ConversationController {
     public record CreateConversationRequest(
             @NotBlank String tenantId,
             @NotBlank String userId,
-            @NotBlank String title
+            @NotBlank String title,
+            UUID modelProviderId
     ) {
     }
 
