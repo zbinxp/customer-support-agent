@@ -7,6 +7,7 @@ import {
   BarChart3,
   BookOpen,
   Bot,
+  Box,
   CheckCircle2,
   CircleDot,
   Clock3,
@@ -36,6 +37,7 @@ import {
   executeTool,
   getAgentRun,
   getHealth,
+  getModelProviders,
   listDocumentChunks,
   listDocumentIngestions,
   listAuditLogs,
@@ -50,6 +52,7 @@ import {
   reuploadKnowledgeDocument
 } from './api';
 import EvalPage from './eval/EvalPage';
+import ModelProvidersPage from './models/ModelProvidersPage';
 import { useRunEvents } from './useRunEvents';
 import type {
   AgentRun,
@@ -85,6 +88,7 @@ function App() {
           <Route path="/approvals" element={<ApprovalsPage initialRunId={latestApprovalRunId} />} />
           <Route path="/knowledge-base" element={<KnowledgeBasePage />} />
           <Route path="/eval" element={<EvalPage />} />
+          <Route path="/models" element={<ModelProvidersPage />} />
           <Route path="/audit" element={<AuditPage initialRunId={latestApprovalRunId} />} />
           <Route path="*" element={<DashboardPage />} />
         </Routes>
@@ -129,6 +133,10 @@ function Sidebar() {
         <NavLink to="/eval" className="navItem">
           <BarChart3 size={18} />
           Eval
+        </NavLink>
+        <NavLink to="/models" className="navItem">
+          <Box size={18} />
+          Models
         </NavLink>
         <NavLink to="/audit" className="navItem">
           <FileText size={18} />
@@ -368,9 +376,15 @@ function ConsolePage() {
   const [message, setMessage] = useState('Hello, please explain this agent backend in one paragraph.');
   const [messages, setMessages] = useState<Message[]>([]);
   const [activeRunId, setActiveRunId] = useState<string>();
+  const [modelProviderId, setModelProviderId] = useState('');
+
+  const providersQuery = useQuery({
+    queryKey: ['model-providers', tenantId],
+    queryFn: () => getModelProviders(tenantId ?? 'default-tenant'),
+  });
 
   const createConversationMutation = useMutation({
-    mutationFn: () => createConversation({ tenantId, userId, title }),
+    mutationFn: () => createConversation({ tenantId, userId, title, modelProviderId: modelProviderId || undefined }),
     onSuccess: (conversation) => {
       setConversationId(conversation.id);
       setMessages([]);
@@ -425,6 +439,15 @@ function ConsolePage() {
             <input value={userId} onChange={(event) => setUserId(event.target.value)} />
           </label>
         </div>
+        <label>
+          Model
+          <select value={modelProviderId} onChange={e => setModelProviderId(e.target.value)}>
+            <option value="">Default (system config)</option>
+            {(providersQuery.data ?? []).map(p => (
+              <option key={p.id} value={p.id}>{p.name} ({p.modelName}){p.isDefault ? ' · Default' : ''}</option>
+            ))}
+          </select>
+        </label>
         <label className="stackedLabel">
           Title
           <input value={title} onChange={(event) => setTitle(event.target.value)} />
