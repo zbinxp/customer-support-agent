@@ -1637,6 +1637,498 @@ code {
   border-color: #fecaca !important;
 }
 
+/* ─── Eval Cases List ─────────────────────────────────────────────── */
+
+.evCases {
+  display: grid;
+  gap: 12px;
+}
+
+.evCasesToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.evCasesSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 200px;
+  max-width: 360px;
+  padding: 0 10px;
+  height: 36px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.evCasesSearch:focus-within {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.evCasesSearch input {
+  flex: 1;
+  border: none;
+  outline: none;
+  font-size: 13px;
+  color: #1e293b;
+  background: transparent;
+}
+
+.evCasesSearch input::placeholder {
+  color: #94a3b8;
+}
+
+.evCasesSearchClear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  background: #f1f5f9;
+  border-radius: 4px;
+  color: #64748b;
+  cursor: pointer;
+  padding: 0;
+}
+
+.evCasesSearchClear:hover {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.evCasesActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.evBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
+  white-space: nowrap;
+}
+
+.evBtn:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.evBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.evBtnPrimary {
+  color: #ffffff;
+  background: #2563eb;
+  border-color: #2563eb;
+}
+
+.evBtnPrimary:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+
+.evBtnGroup {
+  display: flex;
+  gap: 0;
+}
+
+.evBtnGroup .evBtn {
+  border-radius: 0;
+}
+
+.evBtnGroup .evBtn:first-child {
+  border-radius: 8px 0 0 8px;
+}
+
+.evBtnGroup .evBtn:last-child {
+  border-radius: 0 8px 8px 0;
+  border-left: none;
+}
+
+.evCasesStats {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #94a3b8;
+  padding: 0 2px;
+}
+
+.evCasesStatSep {
+  color: #e2e8f0;
+}
+
+.evCasesForm {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #fafbfc;
+}
+
+.evCasesFormFields {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.evCasesFormFields input,
+.evCasesFormFields select {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #1e293b;
+  background: #ffffff;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.evCasesFormFields input:focus,
+.evCasesFormFields select:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
+}
+
+.evCasesFormActions {
+  display: flex;
+  gap: 8px;
+}
+
+.evCasesGenDocs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.evCasesGenDoc {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+  user-select: none;
+}
+
+.evCasesGenDoc:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+
+.evCasesGenDoc.selected {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.evCasesGenDoc input {
+  display: none;
+}
+
+.evCasesEmptySmall {
+  font-size: 12px;
+  color: #94a3b8;
+  padding: 4px 0;
+}
+
+.evCasesList {
+  display: grid;
+  gap: 6px;
+}
+
+.evCasesEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 48px 24px;
+  font-size: 14px;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.evCasesEmptySpinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid #e2e8f0;
+  border-top-color: #2563eb;
+  border-radius: 50%;
+  animation: evSpin 0.6s linear infinite;
+}
+
+@keyframes evSpin {
+  to { transform: rotate(360deg); }
+}
+
+.evCaseRow {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  overflow: hidden;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.evCaseRow:hover {
+  border-color: #cbd5e1;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+}
+
+.evCaseRow.open {
+  border-color: #93c5fd;
+  box-shadow: 0 1px 4px rgba(37, 99, 235, 0.08);
+}
+
+.evCaseRowMain {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s;
+}
+
+.evCaseRowMain:hover {
+  background: #fafbfc;
+}
+
+.evCaseRowIndex {
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+  background: #f1f5f9;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.evCaseRowBody {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.evCaseRowQuestion {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1e293b;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.evCaseRowMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.evDocTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
+  color: #6366f1;
+  background: #eef2ff;
+  border-radius: 4px;
+  letter-spacing: 0.01em;
+}
+
+.evHasAnswer {
+  font-size: 11px;
+  color: #16a34a;
+  font-weight: 600;
+}
+
+.evCaseRowDelete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: #cbd5e1;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+  flex-shrink: 0;
+}
+
+.evCaseRowDelete:hover {
+  color: #dc2626;
+  background: #fef2f2;
+}
+
+.evCaseRowChevron {
+  color: #cbd5e1;
+  flex-shrink: 0;
+  transition: transform 0.2s, color 0.2s;
+}
+
+.evCaseRowChevron.open {
+  transform: rotate(180deg);
+  color: #2563eb;
+}
+
+.evCaseRowDetail {
+  display: grid;
+  gap: 12px;
+  padding: 0 14px 14px 14px;
+  border-top: 1px solid #f1f5f9;
+  padding-top: 12px;
+  margin-left: 36px;
+}
+
+.evCaseRowDetailGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.evCaseRowDetailField {
+  display: grid;
+  gap: 2px;
+}
+
+.evCaseRowDetailField label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.evCaseRowDetailField code,
+.evCaseRowDetailField span {
+  font-size: 13px;
+  color: #334155;
+  font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
+  word-break: break-all;
+}
+
+.evCaseRowDetailBlock {
+  display: grid;
+  gap: 4px;
+}
+
+.evCaseRowDetailBlock label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.evCaseRowDetailBlock p {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #334155;
+  background: #fafbfc;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.evCasesPagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 0 4px;
+  border-top: 1px solid #f1f5f9;
+  margin-top: 4px;
+}
+
+.evCasesPagination button {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.evCasesPagination button:hover:not(:disabled):not(.active) {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+
+.evCasesPagination button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.evCasesPagination button.active {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.evCasesPageInfo {
+  display: flex;
+  gap: 4px;
+}
+
+.evCasesPageInfo button {
+  min-width: 30px;
+  padding: 0;
+  text-align: center;
+}
+
 @media (max-width: 860px) {
   body {
     overflow: auto;

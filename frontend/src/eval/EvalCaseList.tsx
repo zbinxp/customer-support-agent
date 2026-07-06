@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Trash2, Download, Upload } from 'lucide-react';
+import { Plus, Trash2, Download, Upload, Sparkles, Search, ChevronDown, X } from 'lucide-react';
 import {
   getEvalCases,
   createEvalCase,
@@ -13,12 +13,14 @@ import {
 } from '../api';
 import type { EvalCase } from '../types';
 
-const PAGE_SIZE = 25;
+const PAGE_SIZE = 20;
+
+function shortId(id: string) { return id.substring(0, 8); }
 
 export default function EvalCaseList({ datasetId, tenantId }: { datasetId: string; tenantId?: string }) {
   const [page, setPage] = useState(0);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState({ question: '', expectedDocumentId: '', expectedChunkIndex: '', goldenAnswer: '' });
+  const [search, setSearch] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [addForm, setAddForm] = useState({ question: '', expectedDocumentId: '', expectedChunkIndex: '', goldenAnswer: '' });
   const [showGenerate, setShowGenerate] = useState(false);
@@ -32,11 +34,21 @@ export default function EvalCaseList({ datasetId, tenantId }: { datasetId: strin
     queryFn: () => getEvalCases(datasetId),
   });
   const cases = casesQuery.data ?? [];
-  const totalPages = Math.max(1, Math.ceil(cases.length / PAGE_SIZE));
-  const currentPage = Math.min(page, totalPages - 1);
-  const visibleCases = cases.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
 
-  useEffect(() => { setPage(0); }, [datasetId]);
+  const filtered = useMemo(() => {
+    if (!search.trim()) return cases;
+    const q = search.toLowerCase();
+    return cases.filter(c =>
+      c.question.toLowerCase().includes(q) ||
+      (c.goldenAnswer && c.goldenAnswer.toLowerCase().includes(q))
+    );
+  }, [cases, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages - 1);
+  const visibleCases = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
+
+  useEffect(() => { setPage(0); setExpandedId(null); }, [datasetId]);
 
   const createMutation = useMutation({
     mutationFn: () => createEvalCase(datasetId, {
@@ -45,17 +57,11 @@ export default function EvalCaseList({ datasetId, tenantId }: { datasetId: strin
       expectedChunkIndex: addForm.expectedChunkIndex ? parseInt(addForm.expectedChunkIndex) : undefined,
       goldenAnswer: addForm.goldenAnswer || undefined,
     }),
-    onSuccess: () => { setShowAddForm(false); setAddForm({ question: '', expectedDocumentId: '', expectedChunkIndex: '', goldenAnswer: '' }); casesQuery.refetch(); },
-  });
-
-  const updateMutation = useMutation({
-    mutationFn: () => updateEvalCase(datasetId, editingId!, {
-      question: editForm.question,
-      expectedDocumentId: editForm.expectedDocumentId || undefined,
-      expectedChunkIndex: editForm.expectedChunkIndex ? parseInt(editForm.expectedChunkIndex) : undefined,
-      goldenAnswer: editForm.goldenAnswer || undefined,
-    }),
-    onSuccess: () => { setEditingId(null); casesQuery.refetch(); },
+    onSuccess: () => {
+      setShowAddForm(false);
+      setAddForm({ question: '', expectedDocumentId: '', expectedChunkIndex: '', goldenAnswer: '' });
+      casesQuery.refetch();
+    },
   });
 
   const deleteMutation = useMutation({
@@ -82,7 +88,6 @@ export default function EvalCaseList({ datasetId, tenantId }: { datasetId: strin
     onSuccess: (result) => {
       setShowGenerate(false);
       casesQuery.refetch();
-      alert(`Generated ${result.generatedCount} cases`);
     },
   });
 
@@ -92,20 +97,10 @@ export default function EvalCaseList({ datasetId, tenantId }: { datasetId: strin
     enabled: !!tenantId,
   });
   const docsQuery = useQuery({
-    queryKey: ['knowledge-documents-for-gen', genKbId],
+    queryKey: ['eval-gen-docs', genKbId],
     queryFn: () => listKnowledgeDocuments(genKbId),
     enabled: !!genKbId,
   });
-
-  const startEdit = (c: EvalCase) => {
-    setEditingId(c.id);
-    setEditForm({
-      question: c.question,
-      expectedDocumentId: c.expectedDocumentId || '',
-      expectedChunkIndex: c.expectedChunkIndex != null ? String(c.expectedChunkIndex) : '',
-      goldenAnswer: c.goldenAnswer || '',
-    });
-  };
 
   const handleExport = () => {
     const data = cases.map(c => ({
@@ -140,114 +135,183 @@ export default function EvalCaseList({ datasetId, tenantId }: { datasetId: strin
   };
 
   return (
-    <div className="tabPanel">
-      <div className="buttonRow" style={{ justifyContent: 'flex-start' }}>
-        <button className="primaryButton inline" onClick={() => setShowAddForm(!showAddForm)}>+ Add Case</button>
-        <button className="compactButton" onClick={handleImport}><Upload size={14} /> Import</button>
-        <button className="compactButton" onClick={handleExport}><Download size={14} /> Export</button>
-        <button className="compactButton" onClick={() => setShowGenerate(!showGenerate)}>Generate from KB</button>
+    <div className="evCases">
+      {/* Toolbar */}
+      <div className="evCasesToolbar">
+        <div className="evCasesSearch">
+          <Search size={15} />
+          <input
+            value={search}
+            onChange={e => { setSearch(e.target.value); setPage(0); }}
+            placeholder="Search questions or golden answers…"
+          />
+          {search && <button className="evCasesSearchClear" onClick={() => setSearch('')}><X size={14} /></button>}
+        </div>
+        <div className="evCasesActions">
+          <button className="evBtn evBtnPrimary" onClick={() => setShowAddForm(!showAddForm)}>
+            <Plus size={15} /> Add Case
+          </button>
+          <div className="evBtnGroup">
+            <button className="evBtn" onClick={handleImport} title="Import JSON"><Upload size={15} /></button>
+            <button className="evBtn" onClick={handleExport} title="Export JSON"><Download size={15} /></button>
+          </div>
+          <button className="evBtn" onClick={() => setShowGenerate(!showGenerate)}>
+            <Sparkles size={15} /> Generate
+          </button>
+        </div>
       </div>
 
+      {/* Stats bar */}
+      <div className="evCasesStats">
+        <span>{filtered.length} case{filtered.length !== 1 ? 's' : ''}</span>
+        {search && <span>· filtered from {cases.length}</span>}
+        <span className="evCasesStatSep">·</span>
+        <span>{cases.filter(c => c.goldenAnswer).length} with golden answers</span>
+      </div>
+
+      {/* Add form */}
       {showAddForm && (
-        <div className="uploadPanel" style={{ marginBottom: 12 }}>
-          <div className="formGrid">
-            <label>Question <input value={addForm.question} onChange={e => setAddForm(p => ({ ...p, question: e.target.value }))} /></label>
-            <label>Expected Doc ID <input value={addForm.expectedDocumentId} onChange={e => setAddForm(p => ({ ...p, expectedDocumentId: e.target.value }))} /></label>
-            <label>Chunk Index <input value={addForm.expectedChunkIndex} onChange={e => setAddForm(p => ({ ...p, expectedChunkIndex: e.target.value }))} /></label>
-            <label>Golden Answer <input value={addForm.goldenAnswer} onChange={e => setAddForm(p => ({ ...p, goldenAnswer: e.target.value }))} /></label>
+        <div className="evCasesForm">
+          <div className="evCasesFormFields">
+            <input value={addForm.question} onChange={e => setAddForm(p => ({ ...p, question: e.target.value }))} placeholder="Question *" />
+            <input value={addForm.expectedDocumentId} onChange={e => setAddForm(p => ({ ...p, expectedDocumentId: e.target.value }))} placeholder="Expected Doc ID (optional)" />
+            <input value={addForm.expectedChunkIndex} onChange={e => setAddForm(p => ({ ...p, expectedChunkIndex: e.target.value }))} placeholder="Chunk Index (optional)" />
+            <input value={addForm.goldenAnswer} onChange={e => setAddForm(p => ({ ...p, goldenAnswer: e.target.value }))} placeholder="Golden Answer (optional)" />
           </div>
-          <div className="buttonRow">
-            <button className="primaryButton inline" onClick={() => createMutation.mutate()} disabled={!addForm.question.trim()}>Save</button>
-            <button className="secondaryButton" onClick={() => setShowAddForm(false)}>Cancel</button>
+          <div className="evCasesFormActions">
+            <button className="evBtn evBtnPrimary" onClick={() => createMutation.mutate()} disabled={!addForm.question.trim()}>Save</button>
+            <button className="evBtn" onClick={() => setShowAddForm(false)}>Cancel</button>
           </div>
         </div>
       )}
 
+      {/* Generate form */}
       {showGenerate && (
-        <div className="uploadPanel" style={{ marginBottom: 12 }}>
-          <div className="formGrid">
-            <label>Knowledge Base
-              <select value={genKbId} onChange={e => { setGenKbId(e.target.value); setGenDocIds([]); }}>
-                <option value="">Select KB</option>
-                {(kbQuery.data ?? []).map(kb => <option key={kb.id} value={kb.id}>{kb.name}</option>)}
-              </select>
-            </label>
-            <label>Count per document <input type="number" value={genCount} onChange={e => setGenCount(parseInt(e.target.value) || 1)} min={1} max={10} /></label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 22 }}>
-              <input type="checkbox" checked={genAnswers} onChange={e => setGenAnswers(e.target.checked)} />
-              Generate golden answers
-            </label>
+        <div className="evCasesForm">
+          <div className="evCasesFormFields" style={{ gridTemplateColumns: '1fr 1fr' }}>
+            <select value={genKbId} onChange={e => { setGenKbId(e.target.value); setGenDocIds([]); }}>
+              <option value="">Select Knowledge Base</option>
+              {(kbQuery.data ?? []).map(kb => <option key={kb.id} value={kb.id}>{kb.name}</option>)}
+            </select>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <label style={{ fontSize: 13, whiteSpace: 'nowrap' }}>Per doc:</label>
+              <input type="number" value={genCount} onChange={e => setGenCount(parseInt(e.target.value) || 1)} min={1} max={10} style={{ width: 80 }} />
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                <input type="checkbox" checked={genAnswers} onChange={e => setGenAnswers(e.target.checked)} />
+                Generate answers
+              </label>
+            </div>
           </div>
           {genKbId && (
-            <div style={{ marginTop: 8 }}>
-              <label style={{ fontSize: 12, fontWeight: 600 }}>Documents:</label>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-                {(docsQuery.data ?? []).map(doc => (
-                  <label key={doc.id} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13, cursor: 'pointer' }}>
-                    <input type="checkbox" checked={genDocIds.includes(doc.id)}
-                      onChange={e => setGenDocIds(prev => e.target.checked ? [...prev, doc.id] : prev.filter(id => id !== doc.id))} />
-                    {doc.title}
-                  </label>
-                ))}
-              </div>
+            <div className="evCasesGenDocs">
+              {(docsQuery.data ?? []).map(doc => (
+                <label key={doc.id} className={`evCasesGenDoc ${genDocIds.includes(doc.id) ? 'selected' : ''}`}>
+                  <input type="checkbox" checked={genDocIds.includes(doc.id)}
+                    onChange={e => setGenDocIds(prev => e.target.checked ? [...prev, doc.id] : prev.filter(id => id !== doc.id))} />
+                  {doc.title}
+                </label>
+              ))}
+              {(docsQuery.data ?? []).length === 0 && <span className="evCasesEmptySmall">No documents in this KB.</span>}
             </div>
           )}
-          <div className="buttonRow">
-            <button className="primaryButton inline" onClick={() => generateMutation.mutate()} disabled={!genKbId || genDocIds.length === 0 || generateMutation.isPending}>
-              Generate
+          <div className="evCasesFormActions">
+            <button className="evBtn evBtnPrimary" onClick={() => generateMutation.mutate()} disabled={!genKbId || genDocIds.length === 0 || generateMutation.isPending}>
+              Generate {genDocIds.length > 0 ? `${genDocIds.length * genCount} cases` : ''}
             </button>
-            <button className="secondaryButton" onClick={() => setShowGenerate(false)}>Close</button>
+            <button className="evBtn" onClick={() => setShowGenerate(false)}>Close</button>
           </div>
         </div>
       )}
 
-      <div className="chunkListCard">
+      {/* Cases list */}
+      <div className="evCasesList">
         {casesQuery.isLoading ? (
-          <div className="emptyState">Loading cases...</div>
-        ) : cases.length === 0 ? (
-          <div className="emptyState">No cases. Add one manually or generate from a KB.</div>
+          <div className="evCasesEmpty">
+            <div className="evCasesEmptySpinner" />
+            <span>Loading cases…</span>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="evCasesEmpty">
+            {search ? 'No cases match your search.' : 'No test cases yet. Add one or generate from a knowledge base.'}
+          </div>
         ) : (
           <>
-            <div className="chunkTable">
-              <div className="chunkHeader">
-                <span style={{ flex: 3 }}>Question</span>
-                <span style={{ flex: 1 }}>Expected Doc</span>
-                <span style={{ flex: 1 }}>Golden Answer</span>
-                <span style={{ flex: 0, minWidth: 50 }}></span>
-              </div>
-              {visibleCases.map((c) => (
-                <div key={c.id}>
-                  {editingId === c.id ? (
-                    <div className="uploadPanel" style={{ marginBottom: 8, padding: 8 }}>
-                      <div className="formGrid">
-                        <label>Question <input value={editForm.question} onChange={e => setEditForm(p => ({ ...p, question: e.target.value }))} /></label>
-                        <label>Doc ID <input value={editForm.expectedDocumentId} onChange={e => setEditForm(p => ({ ...p, expectedDocumentId: e.target.value }))} /></label>
-                        <label>Chunk <input value={editForm.expectedChunkIndex} onChange={e => setEditForm(p => ({ ...p, expectedChunkIndex: e.target.value }))} /></label>
-                        <label>Golden Answer <input value={editForm.goldenAnswer} onChange={e => setEditForm(p => ({ ...p, goldenAnswer: e.target.value }))} /></label>
-                      </div>
-                      <div className="buttonRow">
-                        <button className="primaryButton inline" onClick={() => updateMutation.mutate()}>Save</button>
-                        <button className="secondaryButton" onClick={() => setEditingId(null)}>Cancel</button>
+            {visibleCases.map((c) => {
+              const isOpen = expandedId === c.id;
+              return (
+                <div key={c.id} className={`evCaseRow ${isOpen ? 'open' : ''}`}>
+                  <div className="evCaseRowMain" onClick={() => setExpandedId(isOpen ? null : c.id)} role="button" tabIndex={0}>
+                    <div className="evCaseRowIndex">{cases.indexOf(c) + 1}</div>
+                    <div className="evCaseRowBody">
+                      <div className="evCaseRowQuestion">{c.question}</div>
+                      <div className="evCaseRowMeta">
+                        {c.expectedDocumentId && (
+                          <span className="evDocTag">{shortId(c.expectedDocumentId)}{c.expectedChunkIndex != null ? ` #${c.expectedChunkIndex}` : ''}</span>
+                        )}
+                        {c.goldenAnswer && <span className="evHasAnswer">Has golden answer</span>}
                       </div>
                     </div>
-                  ) : (
-                    <div className="chunkRow" style={{ cursor: 'pointer' }} onClick={() => startEdit(c)}>
-                      <span style={{ flex: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.question}</span>
-                      <span style={{ flex: 1, fontSize: 12, color: '#64748b' }}>{c.expectedDocumentId ? c.expectedDocumentId.substring(0, 8) + '…' : '-'}</span>
-                      <span style={{ flex: 1, fontSize: 12, color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.goldenAnswer || '-'}</span>
-                      <button className="compactButton deleteButton" title="Delete case"
-                        onClick={(e) => { e.stopPropagation(); if (window.confirm('Delete this case?')) deleteMutation.mutate(c.id); }}>
-                        <Trash2 size={14} />
-                      </button>
+                    <button className="evCaseRowDelete" title="Delete"
+                      onClick={(e) => { e.stopPropagation(); if (window.confirm('Delete this case?')) deleteMutation.mutate(c.id); }}>
+                      <Trash2 size={13} />
+                    </button>
+                    <ChevronDown size={15} className={`evCaseRowChevron ${isOpen ? 'open' : ''}`} />
+                  </div>
+
+                  {isOpen && (
+                    <div className="evCaseRowDetail">
+                      <div className="evCaseRowDetailGrid">
+                        <div className="evCaseRowDetailField">
+                          <label>Expected Document</label>
+                          <code>{c.expectedDocumentId || '—'}</code>
+                        </div>
+                        <div className="evCaseRowDetailField">
+                          <label>Expected Chunk</label>
+                          <code>{c.expectedChunkIndex != null ? `#${c.expectedChunkIndex}` : '—'}</code>
+                        </div>
+                        <div className="evCaseRowDetailField">
+                          <label>Created</label>
+                          <span>{new Date(c.createdAt).toLocaleString()}</span>
+                        </div>
+                        <div className="evCaseRowDetailField">
+                          <label>Updated</label>
+                          <span>{new Date(c.updatedAt).toLocaleString()}</span>
+                        </div>
+                      </div>
+                      {c.goldenAnswer && (
+                        <div className="evCaseRowDetailBlock">
+                          <label>Golden Answer</label>
+                          <p>{c.goldenAnswer}</p>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
-              ))}
-            </div>
+              );
+            })}
+
             {totalPages > 1 && (
-              <div className="pagination">
+              <div className="evCasesPagination">
                 <button disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>← Prev</button>
-                <span>{currentPage + 1} / {totalPages}</span>
+                <div className="evCasesPageInfo">
+                  {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
+                    let pageNum: number;
+                    if (totalPages <= 5) {
+                      pageNum = i;
+                    } else if (currentPage <= 2) {
+                      pageNum = i;
+                    } else if (currentPage >= totalPages - 3) {
+                      pageNum = totalPages - 5 + i;
+                    } else {
+                      pageNum = currentPage - 2 + i;
+                    }
+                    return (
+                      <button key={pageNum} className={pageNum === currentPage ? 'active' : ''} onClick={() => setPage(pageNum)}>
+                        {pageNum + 1}
+                      </button>
+                    );
+                  })}
+                </div>
                 <button disabled={currentPage >= totalPages - 1} onClick={() => setPage(currentPage + 1)}>Next →</button>
               </div>
             )}
