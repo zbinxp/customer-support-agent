@@ -629,7 +629,7 @@ button:disabled {
 
 .chunkHeader {
   display: grid;
-  grid-template-columns: 52px minmax(80px, 0.8fr) 52px 76px minmax(0, 1.6fr) 58px 58px;
+  grid-template-columns: 52px minmax(80px, 0.8fr) 52px 76px minmax(0, 1.6fr) 58px;
   gap: 8px;
   align-items: center;
   color: #64748b;
@@ -642,7 +642,7 @@ button:disabled {
 
 .chunkRow {
   display: grid;
-  grid-template-columns: 52px minmax(80px, 0.8fr) 52px 76px minmax(0, 1.6fr) 58px 58px;
+  grid-template-columns: 52px minmax(80px, 0.8fr) 52px 76px minmax(0, 1.6fr) 58px;
   gap: 8px;
   align-items: start;
   padding: 10px 12px;
