@@ -5,8 +5,7 @@ import { listEvalRuns, deleteEvalRun } from '../api';
 import type { EvalRun } from '../types';
 import EvalRunResults from './EvalRunResults';
 
-export default function EvalAllRuns({ tenantId: initialTenantId }: { tenantId: string }) {
-  const [tenantId, setTenantId] = useState(initialTenantId);
+export default function EvalAllRuns({ tenantId }: { tenantId: string }) {
   const [page, setPage] = useState(0);
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -28,10 +27,6 @@ export default function EvalAllRuns({ tenantId: initialTenantId }: { tenantId: s
     <div className="tabPanel">
       <div className="buttonRow" style={{ justifyContent: 'flex-start', marginBottom: 12, flexWrap: 'wrap' }}>
         <label style={{ fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-          Tenant:
-          <input value={tenantId} onChange={e => { setTenantId(e.target.value); setPage(0); }} style={{ width: 140, fontSize: 13, padding: '4px 8px' }} />
-        </label>
-        <label style={{ fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
           Status:
           <select value={statusFilter} onChange={e => { setStatusFilter(e.target.value); setPage(0); }} style={{ fontSize: 13, padding: '4px 8px' }}>
             <option value="">All</option>
@@ -50,7 +45,7 @@ export default function EvalAllRuns({ tenantId: initialTenantId }: { tenantId: s
           <AlertCircle size={16} /> Failed to load runs
         </div>
       ) : runs.length === 0 ? (
-        <div className="emptyState">No runs found for tenant "{tenantId}".</div>
+        <div className="emptyState">No runs found.</div>
       ) : (
         <>
           <div className="compactList">

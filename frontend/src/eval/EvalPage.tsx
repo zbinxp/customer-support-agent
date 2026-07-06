@@ -10,22 +10,23 @@ import type { EvalDataset } from '../types';
 import EvalDatasetDetail from './EvalDatasetDetail';
 import EvalAllRuns from './EvalAllRuns';
 
+const EVAL_TENANT_ID = 'default-tenant';
+
 export default function EvalPage() {
   const [activeTab, setActiveTab] = useState<'datasets' | 'runs'>('datasets');
-  const [tenantId, setTenantId] = useState('default-tenant');
   const [selectedDatasetId, setSelectedDatasetId] = useState<string | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newName, setNewName] = useState('');
   const [newDescription, setNewDescription] = useState('');
 
   const datasetsQuery = useQuery({
-    queryKey: ['eval-datasets', tenantId],
-    queryFn: () => getEvalDatasets(tenantId),
+    queryKey: ['eval-datasets', EVAL_TENANT_ID],
+    queryFn: () => getEvalDatasets(EVAL_TENANT_ID),
   });
   const datasets = datasetsQuery.data ?? [];
 
   const createMutation = useMutation({
-    mutationFn: () => createEvalDataset({ name: newName, description: newDescription, tenantId }),
+    mutationFn: () => createEvalDataset({ name: newName, description: newDescription, tenantId: EVAL_TENANT_ID }),
     onSuccess: () => {
       setShowCreateForm(false);
       setNewName('');
@@ -46,7 +47,7 @@ export default function EvalPage() {
     return (
       <EvalDatasetDetail
         datasetId={selectedDatasetId}
-        tenantId={tenantId}
+        tenantId={EVAL_TENANT_ID}
         onBack={() => setSelectedDatasetId(null)}
       />
     );
@@ -74,8 +75,6 @@ export default function EvalPage() {
       {activeTab === 'datasets' && (
         <div className="tabPanel">
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12 }}>
-            <label style={{ fontSize: 13, fontWeight: 600 }}>Tenant:</label>
-            <input value={tenantId} onChange={e => setTenantId(e.target.value)} style={{ width: 160 }} />
             <button className="primaryButton inline" onClick={() => setShowCreateForm(true)}>
               <Plus size={17} /> New Dataset
             </button>
@@ -123,7 +122,7 @@ export default function EvalPage() {
         </div>
       )}
 
-      {activeTab === 'runs' && <EvalAllRuns tenantId={tenantId} />}
+      {activeTab === 'runs' && <EvalAllRuns tenantId={EVAL_TENANT_ID} />}
     </div>
   );
 }
