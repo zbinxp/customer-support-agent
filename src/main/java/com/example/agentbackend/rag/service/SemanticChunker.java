@@ -236,9 +236,24 @@ public class SemanticChunker {
             currentChunk.append("\n\n").append(segText);
         }
 
-        // Don't forget the last chunk
+        // Emit the last chunk — but if it's below minChunkSize, merge into previous
+        // (unless the merged result would exceed maxChunkSize)
         if (!currentChunk.isEmpty()) {
-            chunks.add(new DocumentChunker.ChunkDraft(sectionTitle, currentChunk.toString().trim(), estimateTokens(currentChunk.toString())));
+            String lastText = currentChunk.toString().trim();
+            if (lastText.length() < config.getMinChunkSize() && !chunks.isEmpty()) {
+                DocumentChunker.ChunkDraft previous = chunks.remove(chunks.size() - 1);
+                int mergedLen = previous.content().length() + 2 + lastText.length();
+                if (mergedLen <= config.getMaxChunkSize()) {
+                    String merged = previous.content() + "\n\n" + lastText;
+                    chunks.add(new DocumentChunker.ChunkDraft(previous.sectionTitle(), merged, estimateTokens(merged)));
+                } else {
+                    // Can't merge without exceeding max — emit the small chunk as-is
+                    chunks.add(previous);
+                    chunks.add(new DocumentChunker.ChunkDraft(sectionTitle, lastText, estimateTokens(lastText)));
+                }
+            } else {
+                chunks.add(new DocumentChunker.ChunkDraft(sectionTitle, lastText, estimateTokens(lastText)));
+            }
         }
 
         return chunks;

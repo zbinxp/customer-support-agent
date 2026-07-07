@@ -111,6 +111,19 @@ class SemanticChunkerTests {
     }
 
     @Test
+    void lastChunkBelowMinSizeMergedIntoPrevious() {
+        config.setMinChunkSize(50);
+        config.setMaxChunkSize(200);
+        // First segment is large enough to stand alone, second is tiny
+        var chunker = chunkerWithMock(List.of(vec(0.0), vec(2.0)));
+        String section = "This is a paragraph that is long enough to be well above the min chunk size by itself. "
+                + "It contains enough text to ensure it's not too small.\n\nShort.";
+        var drafts = chunker.chunkSection("Test", section);
+        assertThat(drafts).hasSize(1);
+        assertThat(drafts.get(0).content()).contains("Short.");
+    }
+
+    @Test
     void emptySectionReturnsEmpty() {
         var chunker = chunkerWithMock(List.of());
         var drafts = chunker.chunkSection("Empty", "");
