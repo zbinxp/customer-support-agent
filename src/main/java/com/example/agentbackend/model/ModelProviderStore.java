@@ -8,8 +8,7 @@ public interface ModelProviderStore {
     ModelProvider save(ModelProvider provider);
     Optional<ModelProvider> findById(UUID id);
     List<ModelProvider> findByTenantId(String tenantId);
-    Optional<ModelProvider> findDefaultByTenantId(String tenantId);
-    Optional<ModelProvider> findDefaultByTenantIdAndCapability(String tenantId, String capability);
-    void clearDefault(String tenantId);
+    Optional<ModelProvider> findDefaultByCapability(String tenantId, String capability);
+    void clearDefault(String tenantId, String capability);
     void deleteById(UUID id);
 }

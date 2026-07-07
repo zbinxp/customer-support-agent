@@ -167,7 +167,7 @@ export default function ModelProvidersPage() {
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <strong>{p.name}</strong>
-                  {p.isDefault && <span className="statusBadge badgeOk" style={{ fontSize: 10, height: 22 }}>Default</span>}
+                  {p.isDefault && <span className="statusBadge badgeOk" style={{ fontSize: 10, height: 22 }}>Default {p.capability}</span>}
                 </div>
                 <span style={{ fontSize: 12, color: '#64748b' }}>
                   {p.capability} · {p.providerType} · {p.modelName} · <code style={{ fontSize: 11 }}>{p.baseUrl}</code>

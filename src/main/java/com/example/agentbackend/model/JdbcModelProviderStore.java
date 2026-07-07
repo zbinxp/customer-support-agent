@@ -59,20 +59,14 @@ public class JdbcModelProviderStore implements ModelProviderStore {
     }
 
     @Override
-    public Optional<ModelProvider> findDefaultByTenantIdAndCapability(String tenantId, String capability) {
+    public Optional<ModelProvider> findDefaultByCapability(String tenantId, String capability) {
         return jdbcTemplate.query("SELECT * FROM model_provider WHERE tenant_id = ? AND capability = ? AND is_default = true LIMIT 1",
             (rs, n) -> row(rs), tenantId, capability).stream().findFirst();
     }
 
     @Override
-    public Optional<ModelProvider> findDefaultByTenantId(String tenantId) {
-        return jdbcTemplate.query("SELECT * FROM model_provider WHERE tenant_id = ? AND is_default = true LIMIT 1",
-            (rs, n) -> row(rs), tenantId).stream().findFirst();
-    }
-
-    @Override
-    public void clearDefault(String tenantId) {
-        jdbcTemplate.update("UPDATE model_provider SET is_default = false WHERE tenant_id = ?", tenantId);
+    public void clearDefault(String tenantId, String capability) {
+        jdbcTemplate.update("UPDATE model_provider SET is_default = false WHERE tenant_id = ? AND capability = ?", tenantId, capability);
     }
 
     @Override
