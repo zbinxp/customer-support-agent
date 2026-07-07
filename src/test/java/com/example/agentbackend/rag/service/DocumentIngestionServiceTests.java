@@ -58,6 +58,7 @@ class DocumentIngestionServiceTests {
                 file,
                 40,
                 5,
+                "fixed",
                 true,
                 Map.of("topic", "tracking")
         );
@@ -100,6 +101,7 @@ class DocumentIngestionServiceTests {
                 file,
                 60,
                 5,
+                "fixed",
                 true,
                 Map.of()
         );
@@ -132,6 +134,7 @@ class DocumentIngestionServiceTests {
                 file,
                 60,
                 5,
+                "fixed",
                 true,
                 Map.of()
         );
@@ -164,6 +167,7 @@ class DocumentIngestionServiceTests {
                 file,
                 80,
                 10,
+                "fixed",
                 true,
                 Map.of()
         );
@@ -188,7 +192,7 @@ class DocumentIngestionServiceTests {
                 "## Version 1\nOriginal policy content.".getBytes());
         DocumentIngestionResult first = ingestionService.uploadAndIngest(
                 knowledgeBase.id(), "tenant-reupload", "Return Policy", file1,
-                40, 5, true, Map.of("version", "1"));
+                40, 5, "fixed", true, Map.of("version", "1"));
 
         UUID docId = first.document().id();
         assertThat(first.chunks()).isNotEmpty();
@@ -198,7 +202,7 @@ class DocumentIngestionServiceTests {
                 "## Version 2\nUpdated policy.\n\n## New Section\nExtended coverage.".getBytes());
         DocumentIngestionResult reuploaded = ingestionService.reuploadAndIngest(
                 knowledgeBase.id(), docId, "tenant-reupload", file2,
-                40, 5, true, Map.of("version", "2"));
+                40, 5, "fixed", true, Map.of("version", "2"));
 
         assertThat(reuploaded.ingestion().status())
                 .isEqualTo(DocumentIngestionStatus.READY);
