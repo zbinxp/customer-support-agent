@@ -798,7 +798,17 @@ function KnowledgeBasePage() {
     queryKey: ['document-ingestions', activeKnowledgeBaseId],
     queryFn: () => listDocumentIngestions(activeKnowledgeBaseId),
     enabled: Boolean(activeKnowledgeBaseId),
-    refetchInterval: 3_000  // poll for async ingestion progress
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!data || data.length === 0) return false;
+      // Only poll while any ingestion is still running
+      const hasActive = data.some(i =>
+        i.status === 'UPLOADING' || i.status === 'UPLOADED' ||
+        i.status === 'PARSING' || i.status === 'CHUNKING' ||
+        i.status === 'EMBEDDING'
+      );
+      return hasActive ? 3_000 : false;
+    }
   });
 
   const chunksQuery = useQuery({
