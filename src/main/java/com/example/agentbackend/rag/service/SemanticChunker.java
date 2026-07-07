@@ -57,36 +57,38 @@ public class SemanticChunker {
             return List.of();
         }
 
-        // 2. Fast path: ≤3 segments — use paragraph boundaries directly (no embedding)
+        // 2. Produce drafts via fast path, embedding path, or fallback
+        List<DocumentChunker.ChunkDraft> drafts;
         if (segments.size() <= 3) {
-            return mergeSmallChunks(buildChunksFromSegments(sectionTitle, segments));
-        }
-
-        // 3. Embed segments in batch (with one retry on failure)
-        List<String> texts = segments.stream().map(Segment::text).toList();
-        List<Double> similarities;
-        try {
-            var responses = embeddingClient.embedBatch(texts);
-            similarities = computePairwiseSimilarities(responses);
-        } catch (Exception first) {
+            // Fast path: ≤3 segments → merge all into one chunk, no embedding needed
+            drafts = buildChunksFromSegments(sectionTitle, segments);
+        } else {
+            // 3. Embed segments in batch (with one retry on failure)
+            List<String> texts = segments.stream().map(Segment::text).toList();
+            List<Double> similarities;
             try {
-                log.warn("First embedding attempt failed for section '{}', retrying...",
-                        sectionTitle != null ? sectionTitle : "(untitled)");
                 var responses = embeddingClient.embedBatch(texts);
                 similarities = computePairwiseSimilarities(responses);
-            } catch (Exception second) {
-                log.warn("Embedding failed after retry for section '{}', falling back to fixed-size: {}",
-                        sectionTitle != null ? sectionTitle : "(untitled)", second.getMessage());
-                DocumentChunker fallbackChunker = new DocumentChunker();
-                return mergeSmallChunks(fallbackChunker.chunk(sectionContent,
-                        config.getMaxChunkSize(), Math.max(1, config.getMaxChunkSize() / 6)));
+            } catch (Exception first) {
+                try {
+                    log.warn("First embedding attempt failed for section '{}', retrying...",
+                            sectionTitle != null ? sectionTitle : "(untitled)");
+                    var responses = embeddingClient.embedBatch(texts);
+                    similarities = computePairwiseSimilarities(responses);
+                } catch (Exception second) {
+                    log.warn("Embedding failed after retry for section '{}', falling back to fixed-size: {}",
+                            sectionTitle != null ? sectionTitle : "(untitled)", second.getMessage());
+                    DocumentChunker fallbackChunker = new DocumentChunker();
+                    drafts = fallbackChunker.chunk(sectionContent,
+                            config.getMaxChunkSize(), Math.max(1, config.getMaxChunkSize() / 6));
+                    return mergeSmallChunks(drafts);
+                }
             }
+            // 4. Apply merge/split rules
+            drafts = applyRules(sectionTitle, segments, similarities);
         }
 
-        // 4. Apply merge/split rules
-        List<DocumentChunker.ChunkDraft> drafts = applyRules(sectionTitle, segments, similarities);
-
-        // 5. Merge any remaining small chunks (ensures minChunkSize floor across all chunks)
+        // 5. Merge adjacent small chunks (catches trailing orphans the rules can't see)
         return mergeSmallChunks(drafts);
     }
 
@@ -221,9 +223,14 @@ public class SemanticChunker {
                 continue;
             }
 
-            // Rule 2: Minimum merge — current chunk too small, merge regardless
+            // Rule 2: Minimum merge — current chunk too small, merge if it fits within maxSize
             if (currentLen < minSize) {
-                currentChunk.append("\n\n").append(segText);
+                if (currentLen + gap + nextLen <= maxSize) {
+                    currentChunk.append("\n\n").append(segText);
+                } else {
+                    chunks.add(new DocumentChunker.ChunkDraft(sectionTitle, currentChunk.toString().trim(), estimateTokens(currentChunk.toString())));
+                    currentChunk = new StringBuilder(segText);
+                }
                 continue;
             }
 
@@ -290,14 +297,15 @@ public class SemanticChunker {
         }
     }
 
-    private int estimateTokens(String text) {
-        return Math.max(1, (int) Math.ceil(text.length() / 4.0));
+    private static int estimateTokens(String text) {
+        return DocumentChunker.estimateTokens(text);
     }
 
     /**
-     * Post-processing: merge adjacent chunks below minChunkSize into their previous neighbor,
-     * as long as the merged result stays within maxChunkSize. This is the hard floor guarantee
-     * that prevents tiny chunks from reaching the database.
+     * Post-processing: merge adjacent chunks where either is below minChunkSize,
+     * as long as the merged result stays within maxChunkSize. Catches edge cases
+     * (trailing orphans, fixed-fallback splits) that the forward rules can't see.
+     * A single orphan that can't fit next to either neighbor may still survive.
      */
     private List<DocumentChunker.ChunkDraft> mergeSmallChunks(List<DocumentChunker.ChunkDraft> drafts) {
         if (drafts.size() <= 1) return drafts;
@@ -312,15 +320,9 @@ public class SemanticChunker {
             int currentLen = current.content().length();
             int previousLen = previous.content().length();
 
-            // If current chunk is below minSize and merging won't exceed maxSize, merge
-            if (currentLen < config.getMinChunkSize()
-                    && (previousLen + 2 + currentLen) <= config.getMaxChunkSize()) {
-                String merged = previous.content() + "\n\n" + current.content();
-                result.remove(result.size() - 1);
-                result.add(new DocumentChunker.ChunkDraft(previous.sectionTitle(), merged, estimateTokens(merged)));
-            } else if (previousLen < config.getMinChunkSize()
-                    && (previousLen + 2 + currentLen) <= config.getMaxChunkSize()) {
-                // Previous chunk is small — merge current into it (same operation, different direction)
+            // If either chunk is below minSize and merging won't exceed maxSize, merge
+            boolean eitherTooSmall = currentLen < config.getMinChunkSize() || previousLen < config.getMinChunkSize();
+            if (eitherTooSmall && (previousLen + 2 + currentLen) <= config.getMaxChunkSize()) {
                 String merged = previous.content() + "\n\n" + current.content();
                 result.remove(result.size() - 1);
                 result.add(new DocumentChunker.ChunkDraft(previous.sectionTitle(), merged, estimateTokens(merged)));

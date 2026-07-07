@@ -99,7 +99,7 @@ public class DocumentChunker {
         return cursor == start ? end : cursor;
     }
 
-    private int estimateTokens(String text) {
+    static int estimateTokens(String text) {
         return Math.max(1, (int) Math.ceil(text.length() / 4.0));
     }
 
