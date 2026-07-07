@@ -137,6 +137,9 @@ class HybridRerankModelClientTests {
                 List.of(0.1, 0.2),
                 1,
                 metadata,
+                null,
+                null,
+                null,
                 Instant.now()
         );
     }

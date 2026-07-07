@@ -32,9 +32,10 @@ public class JdbcDocumentChunkStore implements DocumentChunkStore {
                         INSERT INTO document_chunk (
                             id, knowledge_base_id, document_id, tenant_id, chunk_index, section_title,
                             content, token_count, embedding_model, embedding_status, embedding_latency_ms,
-                            metadata_json, embedding, created_at
+                            metadata_json, embedding, hierarchy_level, parent_chunk_id, section_context,
+                            created_at
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::vector, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::vector, ?, ?, ?, ?)
                         ON CONFLICT (id) DO UPDATE SET
                             knowledge_base_id = EXCLUDED.knowledge_base_id,
                             document_id = EXCLUDED.document_id,
@@ -47,7 +48,10 @@ public class JdbcDocumentChunkStore implements DocumentChunkStore {
                             embedding_status = EXCLUDED.embedding_status,
                             embedding_latency_ms = EXCLUDED.embedding_latency_ms,
                             metadata_json = EXCLUDED.metadata_json,
-                            embedding = EXCLUDED.embedding
+                            embedding = EXCLUDED.embedding,
+                            hierarchy_level = EXCLUDED.hierarchy_level,
+                            parent_chunk_id = EXCLUDED.parent_chunk_id,
+                            section_context = EXCLUDED.section_context
                         """,
                 chunk.id(),
                 chunk.knowledgeBaseId(),
@@ -62,6 +66,9 @@ public class JdbcDocumentChunkStore implements DocumentChunkStore {
                 chunk.embeddingLatencyMs(),
                 mapper.toJson(chunk.metadata()),
                 mapper.toVectorLiteral(chunk.embedding()),
+                chunk.hierarchyLevel(),
+                chunk.parentChunkId(),
+                chunk.sectionContext(),
                 timestamp(chunk.createdAt())
         );
         return chunk;
@@ -79,7 +86,8 @@ public class JdbcDocumentChunkStore implements DocumentChunkStore {
         List<DocumentChunk> rows = jdbcTemplate.query("""
                         SELECT id, knowledge_base_id, document_id, tenant_id, chunk_index, section_title,
                                content, token_count, embedding_model, embedding_status, embedding_latency_ms,
-                               metadata_json::text AS metadata_json, embedding::text AS embedding, created_at
+                               metadata_json::text AS metadata_json, embedding::text AS embedding,
+                               hierarchy_level, parent_chunk_id, section_context, created_at
                         FROM document_chunk
                         WHERE id = ?
                         """,
@@ -108,7 +116,8 @@ public class JdbcDocumentChunkStore implements DocumentChunkStore {
         return jdbcTemplate.query("""
                         SELECT id, knowledge_base_id, document_id, tenant_id, chunk_index, section_title,
                                content, token_count, embedding_model, embedding_status, embedding_latency_ms,
-                               metadata_json::text AS metadata_json, embedding::text AS embedding, created_at
+                               metadata_json::text AS metadata_json, embedding::text AS embedding,
+                               hierarchy_level, parent_chunk_id, section_context, created_at
                         FROM document_chunk
                         WHERE document_id = ?
                         ORDER BY chunk_index
@@ -123,7 +132,8 @@ public class JdbcDocumentChunkStore implements DocumentChunkStore {
         return jdbcTemplate.query("""
                         SELECT id, knowledge_base_id, document_id, tenant_id, chunk_index, section_title,
                                content, token_count, embedding_model, embedding_status, embedding_latency_ms,
-                               metadata_json::text AS metadata_json, embedding::text AS embedding, created_at
+                               metadata_json::text AS metadata_json, embedding::text AS embedding,
+                               hierarchy_level, parent_chunk_id, section_context, created_at
                         FROM document_chunk
                         WHERE tenant_id = ? AND knowledge_base_id = ?
                         ORDER BY document_id, chunk_index
@@ -148,7 +158,8 @@ public class JdbcDocumentChunkStore implements DocumentChunkStore {
         return jdbcTemplate.query("""
                         SELECT id, knowledge_base_id, document_id, tenant_id, chunk_index, section_title,
                                content, token_count, embedding_model, embedding_status, embedding_latency_ms,
-                               metadata_json::text AS metadata_json, embedding::text AS embedding, created_at,
+                               metadata_json::text AS metadata_json, embedding::text AS embedding,
+                               hierarchy_level, parent_chunk_id, section_context, created_at,
                                1 - (embedding <=> ?::vector) AS retrieval_score
                         FROM document_chunk
                         WHERE tenant_id = ?
@@ -184,6 +195,9 @@ public class JdbcDocumentChunkStore implements DocumentChunkStore {
                 mapper.vectorFromText(rs.getString("embedding")),
                 rs.getLong("embedding_latency_ms"),
                 mapper.mapFromJson(rs.getString("metadata_json")),
+                rs.getString("hierarchy_level"),
+                uuid(rs, "parent_chunk_id"),
+                rs.getString("section_context"),
                 instant(rs, "created_at")
         );
     }

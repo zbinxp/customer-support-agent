@@ -19,6 +19,9 @@ public record DocumentChunk(
         List<Double> embedding,
         long embeddingLatencyMs,
         Map<String, Object> metadata,
+        String hierarchyLevel,
+        UUID parentChunkId,
+        String sectionContext,
         Instant createdAt
 ) {
 }

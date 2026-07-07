@@ -183,6 +183,9 @@ public class KnowledgeBaseService {
                             "sourceType", sourceType.name(),
                             "sourceUri", sourceUri == null ? "" : sourceUri
                     ),
+                    "section",
+                    null,
+                    null,
                     now
             ));
         }
@@ -292,6 +295,9 @@ public class KnowledgeBaseService {
                             "sourceType", sourceType.name(),
                             "sourceUri", sourceUri == null ? "" : sourceUri
                     ),
+                    "section",
+                    null,
+                    null,
                     now
             ));
         }
@@ -342,6 +348,9 @@ public class KnowledgeBaseService {
                     response.vector(),
                     response.latencyMs(),
                     chunk.metadata(),
+                    chunk.hierarchyLevel(),
+                    chunk.parentChunkId(),
+                    chunk.sectionContext(),
                     chunk.createdAt()
             ));
         }
