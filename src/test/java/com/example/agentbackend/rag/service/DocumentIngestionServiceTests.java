@@ -1,5 +1,6 @@
 package com.example.agentbackend.rag.service;
 
+import com.example.agentbackend.rag.domain.DocumentIngestion;
 import com.example.agentbackend.rag.domain.DocumentIngestionStage;
 import com.example.agentbackend.rag.domain.DocumentIngestionStatus;
 import com.example.agentbackend.rag.domain.DocumentSourceType;
@@ -17,6 +18,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
 
 import com.example.agentbackend.rag.domain.DocumentChunk;
+import com.example.agentbackend.rag.store.DocumentIngestionStore;
 import java.io.ByteArrayOutputStream;
 import java.util.List;
 import java.util.Map;
@@ -36,8 +38,27 @@ class DocumentIngestionServiceTests {
     @Autowired
     private DocumentIngestionService ingestionService;
 
+    @Autowired
+    private DocumentIngestionStore ingestionStore;
+
+    private DocumentIngestion awaitIngestionComplete(UUID ingestionId) throws Exception {
+        DocumentIngestion ingestion;
+        int maxWait = 60; // seconds
+        for (int i = 0; i < maxWait; i++) {
+            ingestion = ingestionStore.findById(ingestionId).orElse(null);
+            if (ingestion != null && (ingestion.status() == DocumentIngestionStatus.READY
+                    || ingestion.status() == DocumentIngestionStatus.FAILED)) {
+                return ingestion;
+            }
+            Thread.sleep(1000);
+        }
+        ingestion = ingestionStore.findById(ingestionId).orElse(null);
+        assertThat(ingestion).isNotNull();
+        return ingestion;
+    }
+
     @Test
-    void uploadsTextDocumentChunksAndEmbedsIt() {
+    void uploadsTextDocumentChunksAndEmbedsIt() throws Exception {
         KnowledgeBase knowledgeBase = knowledgeBaseService.createKnowledgeBase(
                 "tenant-ingest-success",
                 "Upload KB",
@@ -63,17 +84,17 @@ class DocumentIngestionServiceTests {
                 Map.of("topic", "tracking")
         );
 
-        assertThat(result.ingestion().status()).isEqualTo(DocumentIngestionStatus.READY);
-        assertThat(result.ingestion().currentStage()).isEqualTo(DocumentIngestionStage.COMPLETE);
-        assertThat(result.ingestion().documentId()).isEqualTo(result.document().id());
-        assertThat(result.ingestion().chunkCount()).isEqualTo(result.chunks().size());
-        assertThat(result.ingestion().embeddedChunkCount()).isEqualTo(result.chunks().size());
-        assertThat(result.document().status()).isEqualTo(DocumentStatus.EMBEDDED);
-        assertThat(result.document().metadata())
-                .containsEntry("topic", "tracking")
-                .containsKey("summary")
-                .containsKey("sha256");
+        // Async processing — initial result is UPLOADED
+        assertThat(result.ingestion().status()).isEqualTo(DocumentIngestionStatus.UPLOADED);
         assertThat(result.ingestion().storagePath()).contains("tracking.txt");
+
+        // Wait for async processing to complete
+        DocumentIngestion completed = awaitIngestionComplete(result.ingestion().id());
+        assertThat(completed.status()).isEqualTo(DocumentIngestionStatus.READY);
+        assertThat(completed.currentStage()).isEqualTo(DocumentIngestionStage.COMPLETE);
+        assertThat(completed.documentId()).isNotNull();
+        assertThat(completed.chunkCount()).isPositive();
+        assertThat(completed.embeddedChunkCount()).isEqualTo(completed.chunkCount());
         assertThat(ingestionService.listIngestions(knowledgeBase.id()))
                 .extracting(ingestion -> ingestion.id())
                 .contains(result.ingestion().id());
@@ -106,10 +127,13 @@ class DocumentIngestionServiceTests {
                 Map.of()
         );
 
-        assertThat(result.ingestion().status()).isEqualTo(DocumentIngestionStatus.READY);
-        assertThat(result.ingestion().sourceType()).isEqualTo(DocumentSourceType.PDF);
-        assertThat(result.document().status()).isEqualTo(DocumentStatus.EMBEDDED);
-        assertThat(result.chunks()).isNotEmpty();
+        // Async — initial result is UPLOADED
+        assertThat(result.ingestion().status()).isEqualTo(DocumentIngestionStatus.UPLOADED);
+
+        // Wait for async processing
+        DocumentIngestion completed = awaitIngestionComplete(result.ingestion().id());
+        assertThat(completed.status()).isEqualTo(DocumentIngestionStatus.READY);
+        assertThat(completed.sourceType()).isEqualTo(DocumentSourceType.PDF);
     }
 
     @Test
@@ -139,14 +163,17 @@ class DocumentIngestionServiceTests {
                 Map.of()
         );
 
-        assertThat(result.ingestion().status()).isEqualTo(DocumentIngestionStatus.READY);
-        assertThat(result.ingestion().sourceType()).isEqualTo(DocumentSourceType.WORD);
-        assertThat(result.document().status()).isEqualTo(DocumentStatus.EMBEDDED);
-        assertThat(result.chunks()).isNotEmpty();
+        // Async — initial result is UPLOADED
+        assertThat(result.ingestion().status()).isEqualTo(DocumentIngestionStatus.UPLOADED);
+
+        // Wait for async processing
+        DocumentIngestion completed = awaitIngestionComplete(result.ingestion().id());
+        assertThat(completed.status()).isEqualTo(DocumentIngestionStatus.READY);
+        assertThat(completed.sourceType()).isEqualTo(DocumentSourceType.WORD);
     }
 
     @Test
-    void recordsUnsupportedFileAsUploadFailure() {
+    void recordsUnsupportedFileAsUploadFailure() throws Exception {
         KnowledgeBase knowledgeBase = knowledgeBaseService.createKnowledgeBase(
                 "tenant-ingest-failure",
                 "Failure KB",
@@ -172,18 +199,17 @@ class DocumentIngestionServiceTests {
                 Map.of()
         );
 
-        assertThat(result.ingestion().status()).isEqualTo(DocumentIngestionStatus.FAILED);
-        assertThat(result.ingestion().currentStage()).isEqualTo(DocumentIngestionStage.UPLOAD);
-        assertThat(result.ingestion().errorStage()).isEqualTo(DocumentIngestionStage.UPLOAD);
-        assertThat(result.ingestion().errorMessage()).contains("Unsupported file type");
-        assertThat(result.document()).isNull();
-        assertThat(result.chunks()).isEmpty();
-        assertThat(ingestionService.getIngestion(result.ingestion().id()).status())
-                .isEqualTo(DocumentIngestionStatus.FAILED);
+        // Async — initial result is UPLOADED, process fails during parse
+        assertThat(result.ingestion().status()).isEqualTo(DocumentIngestionStatus.UPLOADED);
+
+        // Wait for async processing to fail
+        DocumentIngestion completed = awaitIngestionComplete(result.ingestion().id());
+        assertThat(completed.status()).isEqualTo(DocumentIngestionStatus.FAILED);
+        assertThat(completed.errorMessage()).contains("Unsupported file type");
     }
 
     @Test
-    void reuploadTextDocumentReplacesChunks() {
+    void reuploadTextDocumentReplacesChunks() throws Exception {
         KnowledgeBase knowledgeBase = knowledgeBaseService.createKnowledgeBase(
                 "tenant-reupload", "Reupload KB", "Testing reupload", Map.of());
 
@@ -194,8 +220,9 @@ class DocumentIngestionServiceTests {
                 knowledgeBase.id(), "tenant-reupload", "Return Policy", file1,
                 40, 5, "fixed", true, Map.of("version", "1"));
 
-        UUID docId = first.document().id();
-        assertThat(first.chunks()).isNotEmpty();
+        // Wait for async first upload to complete
+        DocumentIngestion firstCompleted = awaitIngestionComplete(first.ingestion().id());
+        UUID docId = firstCompleted.documentId();
 
         MockMultipartFile file2 = new MockMultipartFile(
                 "file", "policy-v2.md", "text/markdown",

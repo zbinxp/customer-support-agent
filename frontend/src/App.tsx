@@ -797,7 +797,8 @@ function KnowledgeBasePage() {
   const ingestionsQuery = useQuery({
     queryKey: ['document-ingestions', activeKnowledgeBaseId],
     queryFn: () => listDocumentIngestions(activeKnowledgeBaseId),
-    enabled: Boolean(activeKnowledgeBaseId)
+    enabled: Boolean(activeKnowledgeBaseId),
+    refetchInterval: 3_000  // poll for async ingestion progress
   });
 
   const chunksQuery = useQuery({

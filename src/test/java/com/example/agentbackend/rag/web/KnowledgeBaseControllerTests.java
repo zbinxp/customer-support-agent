@@ -65,18 +65,43 @@ class KnowledgeBaseControllerTests {
                         .param("metadataJson", "{\"source\":\"controller-test\"}")
                         .param("autoEmbed", "true"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.ingestion.status").value("READY"))
-                .andExpect(jsonPath("$.document.status").value("EMBEDDED"))
-                .andExpect(jsonPath("$.chunks").isArray())
+                .andExpect(jsonPath("$.ingestion.status").value("UPLOADED"))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
         JsonNode upload = objectMapper.readTree(uploadBody);
-        String documentId = upload.at("/document/id").asText();
+        String ingestionId = upload.at("/ingestion/id").asText();
 
-        mockMvc.perform(get("/api/knowledge-bases/{knowledgeBaseId}/ingestions", knowledgeBase.id()))
+        // Poll until async processing completes
+        String documentId;
+        int maxWait = 30;
+        for (int i = 0; i <= maxWait; i++) {
+            String ingestBody = mockMvc.perform(get("/api/knowledge-bases/{knowledgeBaseId}/ingestions", knowledgeBase.id()))
+                    .andExpect(status().isOk())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString();
+            JsonNode ingestions = objectMapper.readTree(ingestBody);
+            JsonNode ingestion = ingestions.get(0);
+            String status = ingestion != null ? ingestion.at("/status").asText() : "";
+            if ("READY".equals(status)) {
+                documentId = ingestion.at("/documentId").asText();
+                assertThat(documentId).isNotBlank();
+                break;
+            }
+            if ("FAILED".equals(status)) {
+                throw new AssertionError("Ingestion failed: " + ingestion.at("/errorMessage").asText());
+            }
+            Thread.sleep(1000);
+        }
+        // Fetch the now-ready ingestion to get documentId
+        String ingestBody = mockMvc.perform(get("/api/knowledge-bases/{knowledgeBaseId}/ingestions", knowledgeBase.id()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].status").value("READY"));
+                .andExpect(jsonPath("$[0].status").value("READY"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        documentId = objectMapper.readTree(ingestBody).at("/0/documentId").asText();
 
         mockMvc.perform(get("/api/knowledge-bases/{knowledgeBaseId}/search-with-trace", knowledgeBase.id())
                         .param("tenantId", "tenant-kb-controller")

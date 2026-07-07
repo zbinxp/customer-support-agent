@@ -7,6 +7,9 @@ import com.example.agentbackend.rag.domain.DocumentChunk;
 import com.example.agentbackend.rag.domain.DocumentSourceType;
 import com.example.agentbackend.rag.domain.KnowledgeDocument;
 import com.example.agentbackend.rag.store.DocumentIngestionStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -18,6 +21,8 @@ import java.util.UUID;
 
 @Service
 public class DocumentIngestionService {
+
+    private static final Logger log = LoggerFactory.getLogger(DocumentIngestionService.class);
 
     private final DocumentFileStorage fileStorage;
     private final DocumentTextExtractionService textExtractionService;
@@ -103,16 +108,36 @@ public class DocumentIngestionService {
         );
         ingestionStore.save(ingestion);
 
+        log.info("File uploaded, starting async ingestion for ingestionId={} fileName={}", ingestionId, storedFile.originalFileName());
+        processIngestionAsync(
+                knowledgeBaseId, tenantId, title, storedFile,
+                chunkSize, overlap, chunkingStrategy, autoEmbed,
+                metadata, ingestion, now
+        );
+
+        // Return immediately with UPLOADED status — frontend polls for progress
+        return new DocumentIngestionResult(ingestion, null, List.of());
+    }
+
+    @Async
+    protected void processIngestionAsync(
+            UUID knowledgeBaseId,
+            String tenantId,
+            String title,
+            StoredDocumentFile storedFile,
+            int chunkSize,
+            int overlap,
+            String chunkingStrategy,
+            boolean autoEmbed,
+            Map<String, Object> metadata,
+            DocumentIngestion ingestion,
+            Instant now
+    ) {
         try {
             if (!textExtractionService.supports(storedFile)) {
-                DocumentIngestion failed = failedIngestion(
-                        ingestion,
-                        DocumentIngestionStage.UPLOAD,
-                        "Unsupported file type. Supported: pdf, docx, md, txt.",
-                        0,
-                        0
-                );
-                return new DocumentIngestionResult(failed, null, List.of());
+                failedIngestion(ingestion, DocumentIngestionStage.UPLOAD,
+                        "Unsupported file type. Supported: pdf, docx, md, txt.", 0, 0);
+                return;
             }
 
             ingestion = updateState(ingestion, DocumentIngestionStatus.PARSING, DocumentIngestionStage.PARSE, null, null);
@@ -125,77 +150,37 @@ public class DocumentIngestionService {
             ingestion = updateState(ingestion, DocumentIngestionStatus.CHUNKING, DocumentIngestionStage.CHUNK, null, null);
             Map<String, Object> documentMetadata = documentMetadata(metadata, ingestion.id(), storedFile, content);
             DocumentImportResult imported = knowledgeBaseService.importDocument(
-                    knowledgeBaseId,
-                    tenantId,
-                    title,
-                    extracted.sourceType(),
-                    storedFile.storageUri(),
-                    content,
-                    chunkSize,
-                    overlap,
-                    documentMetadata,
-                    chunkingStrategy
+                    knowledgeBaseId, tenantId, title,
+                    extracted.sourceType(), storedFile.storageUri(),
+                    content, chunkSize, overlap, documentMetadata, chunkingStrategy
             );
             ingestion = newIngestion(
-                    ingestion.id(),
-                    ingestion.tenantId(),
-                    ingestion.knowledgeBaseId(),
+                    ingestion.id(), ingestion.tenantId(), ingestion.knowledgeBaseId(),
                     imported.document().id(),
-                    ingestion.originalFileName(),
-                    ingestion.contentType(),
-                    ingestion.fileSize(),
-                    ingestion.sha256(),
-                    ingestion.storagePath(),
+                    ingestion.originalFileName(), ingestion.contentType(),
+                    ingestion.fileSize(), ingestion.sha256(), ingestion.storagePath(),
                     extracted.sourceType(),
-                    DocumentIngestionStatus.CHUNKING,
-                    DocumentIngestionStage.CHUNK,
-                    null,
-                    null,
-                    imported.chunks().size(),
-                    0,
-                    ingestion.metadata(),
-                    ingestion.createdAt(),
-                    Instant.now(),
-                    null
+                    DocumentIngestionStatus.CHUNKING, DocumentIngestionStage.CHUNK,
+                    null, null,
+                    imported.chunks().size(), 0,
+                    ingestion.metadata(), ingestion.createdAt(), Instant.now(), null
             );
             ingestionStore.save(ingestion);
 
-            if (!autoEmbed) {
-                DocumentIngestion ready = readyIngestion(ingestion, imported.chunks().size(), 0);
-                return new DocumentIngestionResult(ready, imported.document(), imported.chunks());
+            if (autoEmbed) {
+                ingestion = updateState(ingestion, DocumentIngestionStatus.EMBEDDING, DocumentIngestionStage.EMBED, null, null);
+                var embedding = knowledgeBaseService.embedDocumentChunks(imported.document().id());
+                readyIngestion(ingestion, imported.chunks().size(), embedding.embeddedChunks());
+            } else {
+                readyIngestion(ingestion, imported.chunks().size(), 0);
             }
 
-            ingestion = updateState(ingestion, DocumentIngestionStatus.EMBEDDING, DocumentIngestionStage.EMBED, null, null);
-            try {
-                EmbeddingJobResult embedding = knowledgeBaseService.embedDocumentChunks(imported.document().id());
-                DocumentIngestion ready = readyIngestion(ingestion, imported.chunks().size(), embedding.embeddedChunks());
-                return new DocumentIngestionResult(
-                        ready,
-                        knowledgeBaseService.listDocuments(knowledgeBaseId).stream()
-                                .filter(document -> document.id().equals(imported.document().id()))
-                                .findFirst()
-                                .orElse(imported.document()),
-                        knowledgeBaseService.listChunks(imported.document().id())
-                );
-            } catch (RuntimeException exception) {
-                DocumentIngestion failed = failedIngestion(
-                        ingestion,
-                        DocumentIngestionStage.EMBED,
-                        exception.getMessage(),
-                        imported.chunks().size(),
-                        0
-                );
-                return new DocumentIngestionResult(failed, imported.document(), imported.chunks());
-            }
+            log.info("Async ingestion complete for ingestionId={}", ingestion.id());
+
         } catch (RuntimeException exception) {
-            DocumentIngestion failed = failedIngestion(
-                    ingestion,
-                    ingestion.currentStage(),
-                    exception.getMessage(),
-                    ingestion.chunkCount(),
-                    ingestion.embeddedChunkCount()
-            );
-            return new DocumentIngestionResult(failed, null, List.of());
+            log.error("Async ingestion failed for ingestionId={}: {}", ingestion.id(), exception.getMessage());
+            failedIngestion(ingestion, ingestion.currentStage(), exception.getMessage(),
+                    ingestion.chunkCount(), ingestion.embeddedChunkCount());
         }
     }
 
