@@ -9,7 +9,7 @@ import com.example.agentbackend.rag.domain.KnowledgeDocument;
 import com.example.agentbackend.rag.store.DocumentIngestionStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -28,6 +28,7 @@ public class DocumentIngestionService {
     private final DocumentTextExtractionService textExtractionService;
     private final KnowledgeBaseService knowledgeBaseService;
     private final DocumentIngestionStore ingestionStore;
+    private final ThreadPoolTaskExecutor ingestionExecutor;
 
     public DocumentIngestionService(
             DocumentFileStorage fileStorage,
@@ -39,6 +40,11 @@ public class DocumentIngestionService {
         this.textExtractionService = textExtractionService;
         this.knowledgeBaseService = knowledgeBaseService;
         this.ingestionStore = ingestionStore;
+        this.ingestionExecutor = new ThreadPoolTaskExecutor();
+        this.ingestionExecutor.setCorePoolSize(2);
+        this.ingestionExecutor.setMaxPoolSize(4);
+        this.ingestionExecutor.setThreadNamePrefix("ingestion-");
+        this.ingestionExecutor.initialize();
     }
 
     public DocumentIngestionResult uploadAndIngest(
@@ -109,18 +115,29 @@ public class DocumentIngestionService {
         ingestionStore.save(ingestion);
 
         log.info("File uploaded, starting async ingestion for ingestionId={} fileName={}", ingestionId, storedFile.originalFileName());
-        processIngestionAsync(
-                knowledgeBaseId, tenantId, title, storedFile,
-                chunkSize, overlap, chunkingStrategy, autoEmbed,
-                metadata, ingestion, now
-        );
+        // Must submit to executor explicitly — @Async doesn't work for self-invocation
+        var kbid = knowledgeBaseId;
+        var tid = tenantId;
+        var ttl = title;
+        var sf = storedFile;
+        var cs = chunkSize;
+        var ol = overlap;
+        var cstrat = chunkingStrategy;
+        var autoEmb = autoEmbed;
+        var meta = metadata;
+        var ing = ingestion;
+        var n = now;
+        ingestionExecutor.submit(() -> processIngestionAsync(
+                kbid, tid, ttl, sf,
+                cs, ol, cstrat, autoEmb,
+                meta, ing, n
+        ));
 
         // Return immediately with UPLOADED status — frontend polls for progress
         return new DocumentIngestionResult(ingestion, null, List.of());
     }
 
-    @Async
-    protected void processIngestionAsync(
+    private void processIngestionAsync(
             UUID knowledgeBaseId,
             String tenantId,
             String title,
@@ -249,18 +266,31 @@ public class DocumentIngestionService {
         ingestionStore.save(ingestion);
 
         log.info("File stored for reupload, starting async processing for ingestionId={}", ingestionId);
-        processReuploadAsync(
-                knowledgeBaseId, documentId, tenantId, storedFile,
-                oldChunkIds, oldStoragePath,
-                chunkSize, overlap, chunkingStrategy, autoEmbed,
-                metadata, existingDocument, ingestion, now
-        );
+        var kbid = knowledgeBaseId;
+        var docid = documentId;
+        var tid = tenantId;
+        var sf = storedFile;
+        var ocids = oldChunkIds;
+        var osp = oldStoragePath;
+        var cs = chunkSize;
+        var ol = overlap;
+        var cstrat = chunkingStrategy;
+        var autoEmb = autoEmbed;
+        var meta = metadata;
+        var exdoc = existingDocument;
+        var ing = ingestion;
+        var n = now;
+        ingestionExecutor.submit(() -> processReuploadAsync(
+                kbid, docid, tid, sf,
+                ocids, osp,
+                cs, ol, cstrat, autoEmb,
+                meta, exdoc, ing, n
+        ));
 
         return new DocumentIngestionResult(ingestion, null, List.of());
     }
 
-    @Async
-    protected void processReuploadAsync(
+    private void processReuploadAsync(
             UUID knowledgeBaseId, UUID documentId, String tenantId,
             StoredDocumentFile storedFile,
             List<UUID> oldChunkIds, String oldStoragePath,
