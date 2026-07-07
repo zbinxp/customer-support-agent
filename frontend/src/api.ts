@@ -132,10 +132,14 @@ export async function importKnowledgeDocument(
     content: string;
     chunkSize?: number;
     overlap?: number;
+    chunkingStrategy?: string;
     metadata?: Record<string, unknown>;
   }
 ): Promise<DocumentImportResult> {
-  const response = await http.post<DocumentImportResult>(`/api/knowledge-bases/${knowledgeBaseId}/documents/import`, input);
+  const response = await http.post<DocumentImportResult>(`/api/knowledge-bases/${knowledgeBaseId}/documents/import`, {
+    ...input,
+    chunkingStrategy: input.chunkingStrategy === 'fixed' ? undefined : input.chunkingStrategy
+  });
   return response.data;
 }
 
@@ -147,6 +151,7 @@ export async function uploadKnowledgeDocument(
     file: File;
     chunkSize?: number;
     overlap?: number;
+    chunkingStrategy?: string;
     metadataJson?: string;
     autoEmbed?: boolean;
   }
@@ -160,6 +165,9 @@ export async function uploadKnowledgeDocument(
   }
   if (input.overlap !== undefined) {
     formData.append('overlap', String(input.overlap));
+  }
+  if (input.chunkingStrategy) {
+    formData.append('chunkingStrategy', input.chunkingStrategy);
   }
   if (input.metadataJson?.trim()) {
     formData.append('metadataJson', input.metadataJson);
@@ -181,6 +189,7 @@ export async function reuploadKnowledgeDocument(
     file: File;
     chunkSize?: number;
     overlap?: number;
+    chunkingStrategy?: string;
     metadataJson?: string;
     autoEmbed?: boolean;
   }
@@ -190,6 +199,7 @@ export async function reuploadKnowledgeDocument(
   formData.append('file', input.file);
   if (input.chunkSize !== undefined) formData.append('chunkSize', String(input.chunkSize));
   if (input.overlap !== undefined) formData.append('overlap', String(input.overlap));
+  if (input.chunkingStrategy) formData.append('chunkingStrategy', input.chunkingStrategy);
   if (input.metadataJson?.trim()) formData.append('metadataJson', input.metadataJson);
   formData.append('autoEmbed', String(input.autoEmbed ?? true));
 

@@ -767,6 +767,7 @@ function KnowledgeBasePage() {
   const [selectedDocumentId, setSelectedDocumentId] = useState('');
   const [documentTitle, setDocumentTitle] = useState('USPS package status FAQ');
   const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [chunkingStrategy, setChunkingStrategy] = useState('fixed');
   const [chunkSize, setChunkSize] = useState(120);
   const [overlap, setOverlap] = useState(20);
   const [autoEmbed, setAutoEmbed] = useState(true);
@@ -824,6 +825,7 @@ function KnowledgeBasePage() {
       uploadKnowledgeDocument(activeKnowledgeBaseId, {
         tenantId,
         title: documentTitle,
+        chunkingStrategy: chunkingStrategy === 'fixed' ? undefined : chunkingStrategy,
         chunkSize,
         overlap,
         autoEmbed,
@@ -844,6 +846,7 @@ function KnowledgeBasePage() {
       reuploadKnowledgeDocument(activeKnowledgeBaseId, reuploadDocumentId, {
         tenantId,
         file: uploadFile!,
+        chunkingStrategy: chunkingStrategy === 'fixed' ? undefined : chunkingStrategy,
         chunkSize,
         overlap,
         autoEmbed,
@@ -1010,6 +1013,8 @@ function KnowledgeBasePage() {
               setDocumentTitle={setDocumentTitle}
               uploadFile={uploadFile}
               setUploadFile={setUploadFile}
+              chunkingStrategy={chunkingStrategy}
+              setChunkingStrategy={setChunkingStrategy}
               chunkSize={chunkSize}
               setChunkSize={setChunkSize}
               overlap={overlap}
@@ -1068,6 +1073,8 @@ function DocumentsTab({
   setDocumentTitle,
   uploadFile,
   setUploadFile,
+  chunkingStrategy,
+  setChunkingStrategy,
   chunkSize,
   setChunkSize,
   overlap,
@@ -1100,6 +1107,8 @@ function DocumentsTab({
   setDocumentTitle: (value: string) => void;
   uploadFile: File | null;
   setUploadFile: (file: File | null) => void;
+  chunkingStrategy: string;
+  setChunkingStrategy: (value: string) => void;
   chunkSize: number;
   setChunkSize: (value: number) => void;
   overlap: number;
@@ -1153,13 +1162,24 @@ function DocumentsTab({
         </div>
         <div className="formGrid">
           <label>
-            Chunk size
-            <input type="number" value={chunkSize} onChange={(event) => setChunkSize(Number(event.target.value))} />
+            Chunking strategy
+            <select value={chunkingStrategy} onChange={(event) => setChunkingStrategy(event.target.value)}>
+              <option value="fixed">Fixed (chunk size + overlap)</option>
+              <option value="semantic">Semantic (content-aware)</option>
+            </select>
           </label>
-          <label>
-            Overlap
-            <input type="number" value={overlap} onChange={(event) => setOverlap(Number(event.target.value))} />
-          </label>
+          {chunkingStrategy === 'fixed' && (
+            <>
+              <label>
+                Chunk size
+                <input type="number" value={chunkSize} onChange={(event) => setChunkSize(Number(event.target.value))} />
+              </label>
+              <label>
+                Overlap
+                <input type="number" value={overlap} onChange={(event) => setOverlap(Number(event.target.value))} />
+              </label>
+            </>
+          )}
         </div>
         <label className="checkboxLine">
           <input type="checkbox" checked={autoEmbed} onChange={(event) => setAutoEmbed(event.target.checked)} />
