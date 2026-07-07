@@ -852,6 +852,17 @@ function KnowledgeBasePage() {
     }
   });
 
+  // When entering reupload mode, pre-populate form fields from existing document
+  useEffect(() => {
+    if (reuploadDocumentId) {
+      const doc = documents.find(d => d.id === reuploadDocumentId);
+      if (doc) {
+        setDocumentTitle(doc.title);
+        setDocumentMetadata(prettyJson(doc.metadata ?? {}));
+      }
+    }
+  }, [reuploadDocumentId]);
+
   const reuploadMutation = useMutation({
     mutationFn: () =>
       reuploadKnowledgeDocument(activeKnowledgeBaseId, reuploadDocumentId, {
