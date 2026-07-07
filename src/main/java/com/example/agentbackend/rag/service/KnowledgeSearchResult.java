@@ -6,9 +6,14 @@ public record KnowledgeSearchResult(
         DocumentChunk chunk,
         double score,
         double retrievalScore,
-        double rerankScore
+        double rerankScore,
+        String assembledContent
 ) {
     public KnowledgeSearchResult(DocumentChunk chunk, double score) {
-        this(chunk, score, score, score);
+        this(chunk, score, score, score, null);
+    }
+
+    public KnowledgeSearchResult(DocumentChunk chunk, double score, double retrievalScore, double rerankScore) {
+        this(chunk, score, retrievalScore, rerankScore, null);
     }
 }

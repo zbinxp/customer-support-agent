@@ -43,6 +43,8 @@ public class KnowledgeBaseService {
     private final DocumentChunkStore chunkStore;
     private final DocumentIngestionStore ingestionStore;
     private final DocumentChunker documentChunker;
+    private final SemanticChunker semanticChunker;
+    private final SemanticChunkerConfig semanticChunkerConfig;
     private final EmbeddingModelClient embeddingModelClient;
     private final EmbeddingClientFactory embeddingClientFactory;
     private final RerankClientFactory rerankClientFactory;
@@ -56,6 +58,8 @@ public class KnowledgeBaseService {
             DocumentChunkStore chunkStore,
             DocumentIngestionStore ingestionStore,
             DocumentChunker documentChunker,
+            SemanticChunker semanticChunker,
+            SemanticChunkerConfig semanticChunkerConfig,
             EmbeddingModelClient embeddingModelClient,
             EmbeddingClientFactory embeddingClientFactory,
             RerankClientFactory rerankClientFactory,
@@ -68,6 +72,8 @@ public class KnowledgeBaseService {
         this.chunkStore = chunkStore;
         this.ingestionStore = ingestionStore;
         this.documentChunker = documentChunker;
+        this.semanticChunker = semanticChunker;
+        this.semanticChunkerConfig = semanticChunkerConfig;
         this.embeddingModelClient = embeddingModelClient;
         this.embeddingClientFactory = embeddingClientFactory;
         this.rerankClientFactory = rerankClientFactory;
@@ -152,6 +158,21 @@ public class KnowledgeBaseService {
             int overlap,
             Map<String, Object> metadata
     ) {
+        return importDocument(knowledgeBaseId, tenantId, title, sourceType, sourceUri, content, chunkSize, overlap, metadata, "fixed");
+    }
+
+    public DocumentImportResult importDocument(
+            UUID knowledgeBaseId,
+            String tenantId,
+            String title,
+            DocumentSourceType sourceType,
+            String sourceUri,
+            String content,
+            int chunkSize,
+            int overlap,
+            Map<String, Object> metadata,
+            String chunkingStrategy
+    ) {
         KnowledgeDocument registered = registerDocument(
                 knowledgeBaseId,
                 tenantId,
@@ -161,33 +182,12 @@ public class KnowledgeBaseService {
                 metadata
         );
 
-        List<DocumentChunker.ChunkDraft> drafts = documentChunker.chunk(content, chunkSize, overlap);
-        List<DocumentChunk> chunks = new java.util.ArrayList<>();
+        List<DocumentChunk> chunks;
         Instant now = Instant.now();
-        for (int i = 0; i < drafts.size(); i++) {
-            DocumentChunker.ChunkDraft draft = drafts.get(i);
-            chunks.add(new DocumentChunk(
-                    UUID.randomUUID(),
-                    knowledgeBaseId,
-                    registered.id(),
-                    tenantId,
-                    i,
-                    draft.sectionTitle(),
-                    draft.content(),
-                    draft.tokenCount(),
-                    null,
-                    ChunkEmbeddingStatus.PENDING,
-                    List.of(),
-                    0,
-                    Map.of(
-                            "sourceType", sourceType.name(),
-                            "sourceUri", sourceUri == null ? "" : sourceUri
-                    ),
-                    "section",
-                    null,
-                    null,
-                    now
-            ));
+        if ("semantic".equals(chunkingStrategy)) {
+            chunks = buildSemanticChunks(knowledgeBaseId, registered.id(), tenantId, sourceType, sourceUri, content, metadata, now);
+        } else {
+            chunks = buildFixedChunks(knowledgeBaseId, registered.id(), tenantId, sourceType, sourceUri, content, chunkSize, overlap, metadata, now);
         }
         chunkStore.saveAll(chunks);
 
@@ -205,6 +205,99 @@ public class KnowledgeBaseService {
         );
         documentStore.save(chunkedDocument);
         return new DocumentImportResult(chunkedDocument, chunks);
+    }
+
+    private List<DocumentChunk> buildFixedChunks(
+            UUID knowledgeBaseId, UUID documentId, String tenantId,
+            DocumentSourceType sourceType, String sourceUri,
+            String content, int chunkSize, int overlap,
+            Map<String, Object> metadata, Instant now
+    ) {
+        List<DocumentChunker.ChunkDraft> drafts = documentChunker.chunk(content, chunkSize, overlap);
+        List<DocumentChunk> chunks = new java.util.ArrayList<>();
+        for (int i = 0; i < drafts.size(); i++) {
+            DocumentChunker.ChunkDraft draft = drafts.get(i);
+            chunks.add(new DocumentChunk(
+                    UUID.randomUUID(), knowledgeBaseId, documentId, tenantId, i,
+                    draft.sectionTitle(), draft.content(), draft.tokenCount(),
+                    null, ChunkEmbeddingStatus.PENDING, List.of(), 0,
+                    metadata,
+                    "section", null, null, now
+            ));
+        }
+        return chunks;
+    }
+
+    private List<DocumentChunk> buildSemanticChunks(
+            UUID knowledgeBaseId, UUID documentId, String tenantId,
+            DocumentSourceType sourceType, String sourceUri,
+            String content, Map<String, Object> metadata, Instant now
+    ) {
+        List<DocumentChunker.ChunkDraft> drafts = semanticChunker.chunk(content);
+        // Group by section title to distinguish short vs long sections
+        Map<String, List<DocumentChunker.ChunkDraft>> bySection = new java.util.LinkedHashMap<>();
+        for (DocumentChunker.ChunkDraft draft : drafts) {
+            bySection.computeIfAbsent(draft.sectionTitle() != null ? draft.sectionTitle() : "", k -> new java.util.ArrayList<>()).add(draft);
+        }
+
+        List<DocumentChunk> chunks = new java.util.ArrayList<>();
+        int globalIndex = 0;
+        for (var entry : bySection.entrySet()) {
+            String sectionTitle = entry.getKey();
+            List<DocumentChunker.ChunkDraft> sectionDrafts = entry.getValue();
+
+            int totalChars = sectionDrafts.stream().mapToInt(d -> d.content().length()).sum();
+            boolean isShortSection = totalChars <= semanticChunkerConfig.getSectionMaxChars();
+
+            if (isShortSection) {
+                // Single section-level chunk, embedded (PENDING)
+                DocumentChunker.ChunkDraft d = sectionDrafts.get(0);
+                chunks.add(new DocumentChunk(
+                        UUID.randomUUID(), knowledgeBaseId, documentId, tenantId,
+                        globalIndex++, sectionTitle.isEmpty() ? null : sectionTitle,
+                        d.content(), d.tokenCount(),
+                        null, ChunkEmbeddingStatus.PENDING, List.of(), 0,
+                        metadata, "section", null, null, now
+                ));
+            } else {
+                // Long section: section parent (SKIPPED) + sub-chunks (PENDING)
+                String sectionTitleStr = sectionTitle.isEmpty() ? null : sectionTitle;
+                UUID parentId = UUID.randomUUID();
+
+                // Section-level chunk content: title + first sectionMaxChars
+                String fullSection = sectionDrafts.stream()
+                        .map(DocumentChunker.ChunkDraft::content)
+                        .collect(java.util.stream.Collectors.joining("\n\n"));
+                String sectionOpening = (sectionTitleStr != null ? sectionTitleStr + "\n" : "") + fullSection;
+                if (sectionOpening.length() > semanticChunkerConfig.getSectionMaxChars()) {
+                    sectionOpening = sectionOpening.substring(0, semanticChunkerConfig.getSectionMaxChars());
+                }
+
+                chunks.add(new DocumentChunk(
+                        parentId, knowledgeBaseId, documentId, tenantId,
+                        globalIndex++, sectionTitleStr, sectionOpening,
+                        Math.max(1, (int) Math.ceil(sectionOpening.length() / 4.0)),
+                        null, ChunkEmbeddingStatus.SKIPPED, List.of(), 0,
+                        metadata, "section", null, null, now
+                ));
+
+                // sectionContext for sub-chunks: title + leading content, truncated to ~500 chars
+                String sectionContext = (sectionTitleStr != null ? sectionTitleStr + "\n" : "") + fullSection;
+                if (sectionContext.length() > 500) {
+                    sectionContext = sectionContext.substring(0, 497) + "...";
+                }
+
+                for (DocumentChunker.ChunkDraft d : sectionDrafts) {
+                    chunks.add(new DocumentChunk(
+                            UUID.randomUUID(), knowledgeBaseId, documentId, tenantId,
+                            globalIndex++, sectionTitleStr, d.content(), d.tokenCount(),
+                            null, ChunkEmbeddingStatus.PENDING, List.of(), 0,
+                            metadata, "sub_chunk", parentId, sectionContext, now
+                    ));
+                }
+            }
+        }
+        return chunks;
     }
 
     public List<DocumentChunk> listChunks(UUID documentId) {
@@ -273,33 +366,37 @@ public class KnowledgeBaseService {
             int overlap,
             Map<String, Object> documentMetadata
     ) {
-        List<DocumentChunker.ChunkDraft> drafts = documentChunker.chunk(content, chunkSize, overlap);
-        List<DocumentChunk> chunks = new java.util.ArrayList<>();
+        return replaceDocumentChunks(knowledgeBaseId, documentId, tenantId, sourceType, sourceUri, content, chunkSize, overlap, documentMetadata, "fixed");
+    }
+
+    public DocumentImportResult replaceDocumentChunks(
+            UUID knowledgeBaseId,
+            UUID documentId,
+            String tenantId,
+            DocumentSourceType sourceType,
+            String sourceUri,
+            String content,
+            int chunkSize,
+            int overlap,
+            Map<String, Object> documentMetadata,
+            String chunkingStrategy
+    ) {
+        List<DocumentChunk> chunks;
         Instant now = Instant.now();
-        for (int i = 0; i < drafts.size(); i++) {
-            DocumentChunker.ChunkDraft draft = drafts.get(i);
-            chunks.add(new DocumentChunk(
-                    UUID.randomUUID(),
-                    knowledgeBaseId,
-                    documentId,
-                    tenantId,
-                    i,
-                    draft.sectionTitle(),
-                    draft.content(),
-                    draft.tokenCount(),
-                    null,
-                    ChunkEmbeddingStatus.PENDING,
-                    List.of(),
-                    0,
-                    Map.of(
-                            "sourceType", sourceType.name(),
-                            "sourceUri", sourceUri == null ? "" : sourceUri
-                    ),
-                    "section",
-                    null,
-                    null,
-                    now
-            ));
+        if ("semantic".equals(chunkingStrategy)) {
+            chunks = buildSemanticChunks(knowledgeBaseId, documentId, tenantId, sourceType, sourceUri, content, documentMetadata, now);
+        } else {
+            List<DocumentChunker.ChunkDraft> drafts = documentChunker.chunk(content, chunkSize, overlap);
+            chunks = new java.util.ArrayList<>();
+            for (int i = 0; i < drafts.size(); i++) {
+                DocumentChunker.ChunkDraft draft = drafts.get(i);
+                chunks.add(new DocumentChunk(
+                        UUID.randomUUID(), knowledgeBaseId, documentId, tenantId, i,
+                        draft.sectionTitle(), draft.content(), draft.tokenCount(),
+                        null, ChunkEmbeddingStatus.PENDING, List.of(), 0,
+                        documentMetadata, "section", null, null, now
+                ));
+            }
         }
         chunkStore.saveAll(chunks);
 
@@ -324,7 +421,9 @@ public class KnowledgeBaseService {
     public EmbeddingJobResult embedDocumentChunks(UUID documentId) {
         KnowledgeDocument document = documentStore.findById(documentId)
                 .orElseThrow(() -> new IllegalArgumentException("Document not found: " + documentId));
-        List<DocumentChunk> chunks = chunkStore.findByDocumentId(documentId);
+        List<DocumentChunk> chunks = chunkStore.findByDocumentId(documentId).stream()
+                .filter(c -> c.embeddingStatus() != ChunkEmbeddingStatus.SKIPPED)
+                .toList();
         List<DocumentChunk> embeddedChunks = new java.util.ArrayList<>();
         long totalLatencyMs = 0;
         String embeddingModel = null;
@@ -438,14 +537,36 @@ public class KnowledgeBaseService {
                 ))
                 .toList();
         List<RerankResult> reranked = resolveRerankClient(tenantId).rerank(new RerankRequest(query, rewrite.rewrittenQuery(), recallCandidates));
-        List<KnowledgeSearchResult> results = reranked.stream()
+
+        // Oversample and deduplicate by parent_chunk_id to handle hierarchical chunks
+        int oversampleLimit = Math.min(reranked.size(), Math.max(limitedTopK * 2, 50));
+        Map<UUID, RerankResult> deduped = new LinkedHashMap<>();
+        for (RerankResult result : reranked.subList(0, oversampleLimit)) {
+            DocumentChunk chunk = result.chunk();
+            UUID parentId = chunk.parentChunkId();
+            UUID key = parentId != null ? parentId : chunk.id();
+            deduped.merge(key, result, (existing, next) -> next.finalScore() > existing.finalScore() ? next : existing);
+        }
+        List<RerankResult> dedupedResults = deduped.values().stream()
+                .sorted(java.util.Comparator.comparingDouble(RerankResult::finalScore).reversed())
                 .limit(limitedTopK)
-                .map(result -> new KnowledgeSearchResult(
-                        result.chunk(),
-                        result.finalScore(),
-                        result.retrievalScore(),
-                        result.rerankScore()
-                ))
+                .toList();
+
+        List<KnowledgeSearchResult> results = dedupedResults.stream()
+                .map(result -> {
+                    DocumentChunk chunk = result.chunk();
+                    String assembledContent = chunk.content();
+                    if ("sub_chunk".equals(chunk.hierarchyLevel()) && chunk.sectionContext() != null) {
+                        assembledContent = chunk.sectionContext() + "\n---\n" + chunk.content();
+                    }
+                    return new KnowledgeSearchResult(
+                            chunk,
+                            result.finalScore(),
+                            result.retrievalScore(),
+                            result.rerankScore(),
+                            assembledContent
+                    );
+                })
                 .toList();
         List<KnowledgeSearchTraceItem> rerankTrace = reranked.stream()
                 .map(result -> new KnowledgeSearchTraceItem(
