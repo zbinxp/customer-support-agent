@@ -231,15 +231,18 @@ class DocumentIngestionServiceTests {
                 knowledgeBase.id(), docId, "tenant-reupload", file2,
                 40, 5, "fixed", true, Map.of("version", "2"));
 
+        // Async — initial result is UPLOADED
         assertThat(reuploaded.ingestion().status())
-                .isEqualTo(DocumentIngestionStatus.READY);
-        assertThat(reuploaded.ingestion().documentId()).isEqualTo(docId);
-        assertThat(reuploaded.document().id()).isEqualTo(docId);
-        assertThat(reuploaded.chunks()).isNotEmpty();
+                .isEqualTo(DocumentIngestionStatus.UPLOADED);
+
+        // Wait for async reupload to complete
+        DocumentIngestion completed = awaitIngestionComplete(reuploaded.ingestion().id());
+        assertThat(completed.status()).isEqualTo(DocumentIngestionStatus.READY);
+        assertThat(completed.documentId()).isEqualTo(docId);
 
         // Verify old chunks are replaced by new ones
         List<DocumentChunk> allChunks = knowledgeBaseService.listChunks(docId);
-        assertThat(allChunks).hasSize(reuploaded.chunks().size());
+        assertThat(allChunks).isNotEmpty();
         assertThat(allChunks)
                 .extracting(DocumentChunk::content)
                 .anyMatch(content -> content.contains("Updated policy"));

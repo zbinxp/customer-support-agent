@@ -195,13 +195,13 @@ public class DocumentIngestionService {
             boolean autoEmbed,
             Map<String, Object> metadata
     ) {
-        // Validate document exists and belongs to this KB
+        // Validate document exists and capture old data
         KnowledgeDocument existingDocument = knowledgeBaseService.listDocuments(knowledgeBaseId).stream()
                 .filter(doc -> doc.id().equals(documentId))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Document not found: " + documentId));
 
-        // Capture old chunk IDs and storage path BEFORE anything changes
+        // Capture old chunk IDs and storage path before anything changes
         List<UUID> oldChunkIds = knowledgeBaseService.listChunks(documentId).stream()
                 .map(DocumentChunk::id)
                 .toList();
@@ -212,42 +212,67 @@ public class DocumentIngestionService {
                 .map(DocumentIngestion::storagePath)
                 .orElse("");
 
-        // Create new ingestion record
+        // Store file
         UUID ingestionId = UUID.randomUUID();
         Instant now = Instant.now();
+        StoredDocumentFile storedFile;
+        try {
+            storedFile = fileStorage.store(tenantId, knowledgeBaseId, ingestionId, file);
+        } catch (RuntimeException exception) {
+            DocumentIngestion failed = newIngestion(
+                    ingestionId, tenantId, knowledgeBaseId, documentId,
+                    file == null ? "document" : file.getOriginalFilename(),
+                    file == null ? null : file.getContentType(),
+                    file == null ? 0 : file.getSize(), "", "",
+                    DocumentSourceType.TEXT,
+                    DocumentIngestionStatus.FAILED, DocumentIngestionStage.UPLOAD,
+                    exception.getMessage(), DocumentIngestionStage.UPLOAD,
+                    0, 0,
+                    metadata == null ? Map.of() : Map.copyOf(metadata),
+                    now, Instant.now(), Instant.now()
+            );
+            ingestionStore.save(failed);
+            return new DocumentIngestionResult(failed, null, List.of());
+        }
+
         DocumentIngestion ingestion = newIngestion(
                 ingestionId, tenantId, knowledgeBaseId, documentId,
-                file == null ? "document" : file.getOriginalFilename(),
-                file == null ? null : file.getContentType(),
-                file == null ? 0 : file.getSize(), "", "",
-                DocumentSourceType.TEXT,
-                DocumentIngestionStatus.UPLOADING, DocumentIngestionStage.UPLOAD,
-                null, null, 0, 0,
-                metadata == null ? Map.of() : Map.copyOf(metadata),
-                now, now, null
-        );
-        ingestionStore.save(ingestion);
-
-        StoredDocumentFile storedFile = null;
-        try {
-            // Store file
-            storedFile = fileStorage.store(tenantId, knowledgeBaseId, ingestionId, file);
-            ingestion = newIngestion(
-                ingestion.id(), tenantId, knowledgeBaseId, documentId,
                 storedFile.originalFileName(), storedFile.contentType(),
                 storedFile.fileSize(), storedFile.sha256(),
                 storedFile.path().toString(),
                 sourceTypeFromName(storedFile.originalFileName()),
                 DocumentIngestionStatus.UPLOADED, DocumentIngestionStage.UPLOAD,
                 null, null, 0, 0,
-                ingestion.metadata(), ingestion.createdAt(), Instant.now(), null
-            );
-            ingestionStore.save(ingestion);
+                metadata == null ? Map.of() : Map.copyOf(metadata),
+                now, now, null
+        );
+        ingestionStore.save(ingestion);
 
-            // Extract text
+        log.info("File stored for reupload, starting async processing for ingestionId={}", ingestionId);
+        processReuploadAsync(
+                knowledgeBaseId, documentId, tenantId, storedFile,
+                oldChunkIds, oldStoragePath,
+                chunkSize, overlap, chunkingStrategy, autoEmbed,
+                metadata, existingDocument, ingestion, now
+        );
+
+        return new DocumentIngestionResult(ingestion, null, List.of());
+    }
+
+    @Async
+    protected void processReuploadAsync(
+            UUID knowledgeBaseId, UUID documentId, String tenantId,
+            StoredDocumentFile storedFile,
+            List<UUID> oldChunkIds, String oldStoragePath,
+            int chunkSize, int overlap, String chunkingStrategy, boolean autoEmbed,
+            Map<String, Object> metadata, KnowledgeDocument existingDocument,
+            DocumentIngestion ingestion, Instant now
+    ) {
+        try {
             if (!textExtractionService.supports(storedFile)) {
                 throw new IllegalArgumentException("Unsupported file type. Supported: pdf, docx, md, txt.");
             }
+
             ingestion = updateState(ingestion, DocumentIngestionStatus.PARSING, DocumentIngestionStage.PARSE, null, null);
             ExtractedDocumentText extracted = textExtractionService.extract(storedFile);
             String content = extracted.text() == null ? "" : extracted.text().trim();
@@ -255,11 +280,11 @@ public class DocumentIngestionService {
                 throw new IllegalArgumentException("No extractable text found in uploaded document");
             }
 
-            // Delete old chunks before inserting new ones (avoids (document_id, chunk_index) unique constraint violation)
+            // Delete old chunks and file
             knowledgeBaseService.deleteChunksByIds(oldChunkIds);
             deleteOldFile(oldStoragePath);
 
-            // Save new chunks
+            // Chunk new content
             ingestion = updateState(ingestion, DocumentIngestionStatus.CHUNKING, DocumentIngestionStage.CHUNK, null, null);
             Map<String, Object> effectiveMetadata = (metadata != null && !metadata.isEmpty())
                     ? metadata
@@ -268,55 +293,34 @@ public class DocumentIngestionService {
             DocumentImportResult imported = knowledgeBaseService.replaceDocumentChunks(
                     knowledgeBaseId, documentId, tenantId,
                     extracted.sourceType(), storedFile.storageUri(),
-                    content, chunkSize, overlap, chunkMetadata,
-                    chunkingStrategy
+                    content, chunkSize, overlap, chunkMetadata, chunkingStrategy
             );
 
             ingestion = newIngestion(
-                ingestion.id(), ingestion.tenantId(), ingestion.knowledgeBaseId(),
-                imported.document().id(),
-                ingestion.originalFileName(), ingestion.contentType(),
-                ingestion.fileSize(), ingestion.sha256(),
-                ingestion.storagePath(),
-                extracted.sourceType(),
-                DocumentIngestionStatus.CHUNKING, DocumentIngestionStage.CHUNK,
-                null, null,
-                imported.chunks().size(), 0,
-                ingestion.metadata(),
-                ingestion.createdAt(), Instant.now(), null
+                    ingestion.id(), tenantId, knowledgeBaseId, imported.document().id(),
+                    ingestion.originalFileName(), ingestion.contentType(),
+                    ingestion.fileSize(), ingestion.sha256(), ingestion.storagePath(),
+                    extracted.sourceType(),
+                    DocumentIngestionStatus.CHUNKING, DocumentIngestionStage.CHUNK,
+                    null, null, imported.chunks().size(), 0,
+                    ingestion.metadata(), ingestion.createdAt(), Instant.now(), null
             );
             ingestionStore.save(ingestion);
 
-            if (!autoEmbed) {
-                DocumentIngestion ready = readyIngestion(ingestion, imported.chunks().size(), 0);
-                return new DocumentIngestionResult(ready, imported.document(), imported.chunks());
+            if (autoEmbed) {
+                ingestion = updateState(ingestion, DocumentIngestionStatus.EMBEDDING, DocumentIngestionStage.EMBED, null, null);
+                knowledgeBaseService.embedDocumentChunks(documentId);
+                readyIngestion(ingestion, imported.chunks().size(), imported.chunks().size());
+            } else {
+                readyIngestion(ingestion, imported.chunks().size(), 0);
             }
 
-            // Auto-embed
-            ingestion = updateState(ingestion, DocumentIngestionStatus.EMBEDDING, DocumentIngestionStage.EMBED, null, null);
-            EmbeddingJobResult embedding = knowledgeBaseService.embedDocumentChunks(documentId);
-
-            KnowledgeDocument refreshed = knowledgeBaseService.listDocuments(knowledgeBaseId).stream()
-                .filter(doc -> doc.id().equals(documentId))
-                .findFirst()
-                .orElse(imported.document());
-            DocumentIngestion ready = readyIngestion(ingestion, imported.chunks().size(), embedding.embeddedChunks());
-            return new DocumentIngestionResult(ready, refreshed, imported.chunks());
+            log.info("Async reupload complete for ingestionId={}", ingestion.id());
 
         } catch (RuntimeException exception) {
-            // Clean up new file on failure (uses DocumentFileStorage for abstraction)
-            if (storedFile != null) {
-                try {
-                    fileStorage.delete(storedFile);
-                } catch (RuntimeException ignored) {
-                    // non-critical: best-effort cleanup
-                }
-            }
-            DocumentIngestion failed = failedIngestion(
-                    ingestion, ingestion.currentStage(), exception.getMessage(),
-                    ingestion.chunkCount(), ingestion.embeddedChunkCount()
-            );
-            return new DocumentIngestionResult(failed, null, List.of());
+            log.error("Async reupload failed for ingestionId={}: {}", ingestion.id(), exception.getMessage());
+            failedIngestion(ingestion, ingestion.currentStage(), exception.getMessage(),
+                    ingestion.chunkCount(), ingestion.embeddedChunkCount());
         }
     }
 
