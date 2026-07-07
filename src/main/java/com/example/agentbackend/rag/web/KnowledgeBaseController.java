@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -48,17 +49,20 @@ public class KnowledgeBaseController {
     private final RagEvaluationService ragEvaluationService;
     private final DocumentIngestionService documentIngestionService;
     private final ObjectMapper objectMapper;
+    private final Environment environment;
 
     public KnowledgeBaseController(
             KnowledgeBaseService knowledgeBaseService,
             RagEvaluationService ragEvaluationService,
             DocumentIngestionService documentIngestionService,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            Environment environment
     ) {
         this.knowledgeBaseService = knowledgeBaseService;
         this.ragEvaluationService = ragEvaluationService;
         this.documentIngestionService = documentIngestionService;
         this.objectMapper = objectMapper;
+        this.environment = environment;
     }
 
     @PostMapping
@@ -99,6 +103,9 @@ public class KnowledgeBaseController {
             @PathVariable UUID knowledgeBaseId,
             @Valid @RequestBody ImportDocumentRequest request
     ) {
+        String chunkingStrategy = request.chunkingStrategy() != null
+                ? request.chunkingStrategy()
+                : environment.getProperty("agent.rag.chunking.strategy", "fixed");
         return knowledgeBaseService.importDocument(
                 knowledgeBaseId,
                 request.tenantId(),
@@ -108,7 +115,8 @@ public class KnowledgeBaseController {
                 request.content(),
                 request.chunkSize(),
                 request.overlap(),
-                request.metadata()
+                request.metadata(),
+                chunkingStrategy
         );
     }
 
@@ -121,9 +129,13 @@ public class KnowledgeBaseController {
             @RequestParam MultipartFile file,
             @RequestParam(required = false) Integer chunkSize,
             @RequestParam(required = false) Integer overlap,
+            @RequestParam(required = false) String chunkingStrategy,
             @RequestParam(required = false) String metadataJson,
             @RequestParam(defaultValue = "true") boolean autoEmbed
     ) {
+        if (chunkingStrategy == null) {
+            chunkingStrategy = environment.getProperty("agent.rag.chunking.strategy", "fixed");
+        }
         return documentIngestionService.uploadAndIngest(
                 knowledgeBaseId,
                 tenantId,
@@ -131,6 +143,7 @@ public class KnowledgeBaseController {
                 file,
                 chunkSize == null ? DocumentChunker.DEFAULT_CHUNK_SIZE : chunkSize,
                 overlap == null ? DocumentChunker.DEFAULT_OVERLAP : overlap,
+                chunkingStrategy,
                 autoEmbed,
                 parseMetadata(metadataJson)
         );
@@ -144,13 +157,18 @@ public class KnowledgeBaseController {
             @RequestParam MultipartFile file,
             @RequestParam(required = false) Integer chunkSize,
             @RequestParam(required = false) Integer overlap,
+            @RequestParam(required = false) String chunkingStrategy,
             @RequestParam(defaultValue = "true") boolean autoEmbed,
             @RequestParam(required = false) String metadataJson
     ) {
+        if (chunkingStrategy == null) {
+            chunkingStrategy = environment.getProperty("agent.rag.chunking.strategy", "fixed");
+        }
         return documentIngestionService.reuploadAndIngest(
                 knowledgeBaseId, documentId, tenantId, file,
                 chunkSize == null ? DocumentChunker.DEFAULT_CHUNK_SIZE : chunkSize,
                 overlap == null ? DocumentChunker.DEFAULT_OVERLAP : overlap,
+                chunkingStrategy,
                 autoEmbed,
                 parseMetadata(metadataJson)
         );
@@ -283,6 +301,7 @@ public class KnowledgeBaseController {
             @NotBlank String content,
             Integer chunkSize,
             Integer overlap,
+            String chunkingStrategy,
             Map<String, Object> metadata
     ) {
         public ImportDocumentRequest {

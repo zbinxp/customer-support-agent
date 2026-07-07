@@ -43,6 +43,7 @@ public class DocumentIngestionService {
             MultipartFile file,
             int chunkSize,
             int overlap,
+            String chunkingStrategy,
             boolean autoEmbed,
             Map<String, Object> metadata
     ) {
@@ -132,7 +133,8 @@ public class DocumentIngestionService {
                     content,
                     chunkSize,
                     overlap,
-                    documentMetadata
+                    documentMetadata,
+                    chunkingStrategy
             );
             ingestion = newIngestion(
                     ingestion.id(),
@@ -204,6 +206,7 @@ public class DocumentIngestionService {
             MultipartFile file,
             int chunkSize,
             int overlap,
+            String chunkingStrategy,
             boolean autoEmbed,
             Map<String, Object> metadata
     ) {
@@ -280,7 +283,8 @@ public class DocumentIngestionService {
             DocumentImportResult imported = knowledgeBaseService.replaceDocumentChunks(
                     knowledgeBaseId, documentId, tenantId,
                     extracted.sourceType(), storedFile.storageUri(),
-                    content, chunkSize, overlap, chunkMetadata
+                    content, chunkSize, overlap, chunkMetadata,
+                    chunkingStrategy
             );
 
             ingestion = newIngestion(
