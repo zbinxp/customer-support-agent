@@ -17,9 +17,11 @@ import java.util.UUID;
 public class ModelProviderController {
 
     private final ModelProviderService providerService;
+    private final ModelClientFactory clientFactory;
 
-    public ModelProviderController(ModelProviderService providerService) {
+    public ModelProviderController(ModelProviderService providerService, ModelClientFactory clientFactory) {
         this.providerService = providerService;
+        this.clientFactory = clientFactory;
     }
 
     @GetMapping
@@ -71,88 +73,56 @@ public class ModelProviderController {
     public Map<String, Object> testProvider(@PathVariable UUID id) {
         ModelProvider provider = providerService.getProvider(id);
         long startedAt = System.nanoTime();
+        String cap = provider.capability();
+        String url = provider.baseUrl();
 
         try {
-            var restClient = RestClient.builder()
-                .baseUrl(trimSlash(provider.baseUrl()))
-                .defaultHeader(org.springframework.http.HttpHeaders.CONTENT_TYPE, "application/json")
-                .build();
-            long totalMs;
-
-            if ("rerank".equals(provider.capability())) {
-                var req = Map.of("model", provider.modelName(), "query", "test", "documents", List.of("hello world"));
-                var resp = restClient.post().uri("/api/rerank").body(req).retrieve().toEntity(String.class);
-                totalMs = Math.max(1, (System.nanoTime() - startedAt) / 1_000_000);
-                return Map.of(
-                    "success", true,
-                    "response", "Rerank endpoint responded (HTTP " + resp.getStatusCode().value() + ")",
-                    "totalMs", totalMs,
-                    "endpoint", trimSlash(provider.baseUrl()) + "/api/rerank"
-                );
+            if ("embedding".equals(cap)) {
+                var factory = new com.example.agentbackend.rag.model.EmbeddingClientFactory();
+                var client = factory.createClient(provider);
+                var resp = client.embed(new com.example.agentbackend.rag.model.EmbeddingRequest("test"));
+                long ms = Math.max(1, (System.nanoTime() - startedAt) / 1_000_000);
+                return Map.of("success", true, "response", "ok (" + resp.dimensions() + "d)", "model", resp.model(),
+                    "latencyMs", resp.latencyMs(), "totalMs", ms, "endpoint", url);
             }
 
-            if ("embedding".equals(provider.capability())) {
-                var isOllama = "ollama".equals(provider.providerType());
-                Object req = isOllama
-                    ? Map.of("model", provider.modelName(), "input", "test")
-                    : Map.of("model", provider.modelName(), "input", "test");
-                var uri = isOllama ? "/api/embed" : "/v1/embeddings";
-                var resp = restClient.post().uri(uri).body(req).retrieve().toEntity(String.class);
-                totalMs = Math.max(1, (System.nanoTime() - startedAt) / 1_000_000);
-                return Map.of(
-                    "success", true,
-                    "response", "Embedding endpoint responded (HTTP " + resp.getStatusCode().value() + ")",
-                    "totalMs", totalMs,
-                    "endpoint", trimSlash(provider.baseUrl()) + uri
-                );
+            if ("rerank".equals(cap)) {
+                var factory = new com.example.agentbackend.rag.rerank.RerankClientFactory();
+                var client = factory.createClient(provider);
+                var req = new com.example.agentbackend.rag.rerank.RerankRequest("test", "test", List.of(
+                    new com.example.agentbackend.rag.rerank.RerankCandidate(
+                        new com.example.agentbackend.rag.domain.DocumentChunk(null, null, null, null, 0, null, "hello world", 0, null, null, List.of(), 0, null, null), 0.5)
+                ));
+                var results = client.rerank(req);
+                long ms = Math.max(1, (System.nanoTime() - startedAt) / 1_000_000);
+                boolean usingML = results.stream().anyMatch(r -> r.reason() != null && r.reason().contains("model_rerank"));
+                return Map.of("success", true,
+                    "response", results.size() + " results, top=" + (results.isEmpty() ? 0 : results.get(0).rerankScore()),
+                    "mode", usingML ? "ml_rerank" : "keyword_fallback",
+                    "latencyMs", ms, "totalMs", ms, "endpoint", url);
             }
 
-            // Chat test
-            var requestPreview = "{\"model\":\"" + provider.modelName() + "\",\"messages\":[{\"role\":\"user\",\"content\":\"Respond with just: OK\"}],\"temperature\":0}";
-            var chatResp = restClient.post().uri("/chat/completions")
-                .body(Map.of("model", provider.modelName(), "messages", List.of(Map.of("role", "user", "content", "Respond with just: OK")), "temperature", 0))
-                .retrieve()
-                .body(Map.class);
-            totalMs = Math.max(1, (System.nanoTime() - startedAt) / 1_000_000);
-            String content = "OK";
-            if (chatResp != null) {
-                try {
-                    var choices = (java.util.List<java.util.Map<String, Object>>) chatResp.get("choices");
-                    if (choices != null && !choices.isEmpty()) {
-                        var msg = (java.util.Map<String, Object>) choices.get(0).get("message");
-                        if (msg != null && msg.get("content") != null) content = msg.get("content").toString();
-                    }
-                } catch (Exception ignored) {}
-            }
+            // Chat capability
+            var client = clientFactory.createClient(provider);
+            var response = client.chat(new ChatModelRequest(null, List.of(
+                new com.example.agentbackend.domain.Message(null, null,
+                    com.example.agentbackend.domain.MessageRole.USER, "Respond with just: OK", Map.of(), null)
+            )));
+            long totalMs = Math.max(1, (System.nanoTime() - startedAt) / 1_000_000);
             return Map.of(
-                "success", true,
-                "response", content,
-                "model", provider.modelName(),
-                "provider", provider.providerType(),
-                "latencyMs", totalMs,
-                "totalMs", totalMs,
-                "endpoint", trimSlash(provider.baseUrl()) + "/chat/completions"
+                "success", true, "response", response.content(), "model", response.usage().model(),
+                "provider", response.usage().provider(), "latencyMs", response.usage().latencyMs(),
+                "totalMs", totalMs, "inputTokens", response.usage().inputTokens(),
+                "outputTokens", response.usage().outputTokens(),
+                "endpoint", url + "/chat/completions"
             );
-
         } catch (Exception e) {
             long totalMs = Math.max(1, (System.nanoTime() - startedAt) / 1_000_000);
             String errorMsg = e.getMessage();
             if (errorMsg != null && errorMsg.length() > 500) errorMsg = errorMsg.substring(0, 500) + "...";
-            String endpoint = trimSlash(provider.baseUrl()) + "/" +
-                ("rerank".equals(provider.capability()) ? "api/rerank" :
-                 "embedding".equals(provider.capability()) ? ("ollama".equals(provider.providerType()) ? "api/embed" : "v1/embeddings") :
-                 "chat/completions");
-            return Map.of(
-                "success", false, "error", errorMsg, "totalMs", totalMs,
-                "endpoint", endpoint,
-                "config", Map.of("provider", provider.providerType(), "baseUrl", provider.baseUrl(),
-                    "model", provider.modelName(), "timeoutMs", provider.timeoutMs())
-            );
+            return Map.of("success", false, "error", errorMsg, "totalMs", totalMs, "endpoint", url,
+                "config", Map.of("capability", cap, "provider", provider.providerType(), "baseUrl", url, "model", provider.modelName()));
         }
-    }
-
-    private String trimSlash(String url) {
-        return url == null ? "" : (url.endsWith("/") ? url.substring(0, url.length() - 1) : url);
     }
 
     public record CreateRequest(

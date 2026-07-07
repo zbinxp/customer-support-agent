@@ -39,27 +39,28 @@ public class RerankClientFactory {
         public List<RerankResult> rerank(RerankRequest request) {
             String providerType = provider.providerType();
 
-            // Ollama-compatible reranker (/api/rerank)
+            // Ollama-compatible reranker (/api/rerank, requires Ollama 0.5.0+)
             if ("ollama".equals(providerType)) {
-                String query = request.rewrittenQuery() != null ? request.rewrittenQuery() : request.originalQuery();
-                List<String> documents = request.candidates().stream()
-                    .map(c -> c.chunk().content())
-                    .toList();
+                try {
+                    String query = request.rewrittenQuery() != null ? request.rewrittenQuery() : request.originalQuery();
+                    List<String> documents = request.candidates().stream()
+                        .map(c -> c.chunk().content())
+                        .toList();
 
-                var body = restClient.post()
-                    .uri("/api/rerank")
-                    .body(new OllamaRerankReq(provider.modelName(), query, documents))
-                    .retrieve()
-                    .body(OllamaRerankResp.class);
+                    var body = restClient.post()
+                        .uri("/api/rerank")
+                        .body(new OllamaRerankReq(provider.modelName(), query, documents))
+                        .retrieve()
+                        .body(OllamaRerankResp.class);
 
-                if (body == null || body.results == null) return List.of();
+                    if (body == null || body.results == null) return List.of();
 
-                Map<Integer, Double> scores = new HashMap<>();
-                for (var r : body.results) {
-                    scores.put(r.index, r.score);
-                }
+                    Map<Integer, Double> scores = new HashMap<>();
+                    for (var r : body.results) {
+                        scores.put(r.index, r.score);
+                    }
 
-                return request.candidates().stream()
+                    return request.candidates().stream()
                     .map(c -> {
                         int idx = request.candidates().indexOf(c);
                         double rerankScore = scores.getOrDefault(idx, 0.0);
@@ -72,6 +73,10 @@ public class RerankClientFactory {
                     })
                     .sorted(Comparator.comparingDouble(RerankResult::finalScore).reversed())
                     .toList();
+                } catch (Exception e) {
+                    // Fallback to hybrid scoring if Ollama rerank API is unavailable
+                    return new HybridRerankModelClient().rerank(request);
+                }
             }
 
             // Fallback: use keyword hybrid scoring
