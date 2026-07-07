@@ -87,19 +87,16 @@ public class ModelProviderController {
             }
 
             if ("rerank".equals(cap)) {
-                var factory = new com.example.agentbackend.rag.rerank.RerankClientFactory();
-                var client = factory.createClient(provider);
-                var req = new com.example.agentbackend.rag.rerank.RerankRequest("test", "test", List.of(
-                    new com.example.agentbackend.rag.rerank.RerankCandidate(
-                        new com.example.agentbackend.rag.domain.DocumentChunk(null, null, null, null, 0, null, "hello world", 0, null, null, List.of(), 0, null, null), 0.5)
-                ));
-                var results = client.rerank(req);
+                // Check model exists in Ollama tags (rerank models can't run /api/chat)
+                var tagClient = RestClient.builder().baseUrl(trimSlash(url)).build();
+                var tags = tagClient.get().uri("/api/tags").retrieve().body(OllamaTagsResponse.class);
                 long ms = Math.max(1, (System.nanoTime() - startedAt) / 1_000_000);
-                boolean usingML = results.stream().anyMatch(r -> r.reason() != null && r.reason().contains("model_rerank"));
-                return Map.of("success", true,
-                    "response", results.size() + " results, top=" + (results.isEmpty() ? 0 : results.get(0).rerankScore()),
-                    "mode", usingML ? "ml_rerank" : "keyword_fallback",
-                    "latencyMs", ms, "totalMs", ms, "endpoint", url);
+                boolean found = tags != null && tags.models.stream().anyMatch(m ->
+                    provider.modelName().equals(m.name) || provider.modelName().equals(m.name.replace(":latest", "")));
+                return Map.of("success", found,
+                    "response", found ? "model found" : "model '" + provider.modelName() + "' not found in Ollama",
+                    "mode", found ? "model_available" : "model_missing",
+                    "totalMs", ms, "endpoint", url);
             }
 
             // Chat capability
@@ -137,4 +134,8 @@ public class ModelProviderController {
 
     private record OllamaTagsResponse(List<OllamaModel> models) {}
     private record OllamaModel(String name, long size, String modifiedAt) {}
+
+    private String trimSlash(String url) {
+        return url == null ? "http://localhost:11434" : (url.endsWith("/") ? url.substring(0, url.length() - 1) : url);
+    }
 }
