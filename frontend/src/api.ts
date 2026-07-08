@@ -4,6 +4,8 @@ import type {
   AgentRunSummary,
   ApprovalRequestResponse,
   AuditLog,
+  Conversation,
+  ConversationSummary,
   CreateConversationResponse,
   DocumentChunk,
   DocumentIngestion,
@@ -25,6 +27,7 @@ import type {
   ModelProvider,
   RagEvalCase,
   RagEvalReport,
+  RagMessageResponse,
   SendMessageResponse,
   ToolDefinition,
   ToolExecutionResult
@@ -56,11 +59,48 @@ export async function createConversation(input: {
   return response.data;
 }
 
-export async function sendMessage(conversationId: string, content: string): Promise<SendMessageResponse> {
+export async function sendMessage(
+  conversationId: string,
+  content: string,
+  modelProviderId?: string
+): Promise<SendMessageResponse> {
   const response = await http.post<SendMessageResponse>(`/api/conversations/${conversationId}/messages`, {
-    content
+    content,
+    modelProviderId
   });
   return response.data;
+}
+
+export async function sendRagMessage(
+  conversationId: string,
+  knowledgeBaseId: string,
+  content: string,
+  topK = 5,
+  modelProviderId?: string
+): Promise<RagMessageResponse> {
+  const response = await http.post<RagMessageResponse>(`/api/conversations/${conversationId}/rag-messages`, {
+    knowledgeBaseId,
+    content,
+    topK,
+    modelProviderId
+  });
+  return response.data;
+}
+
+export async function listConversations(tenantId: string): Promise<ConversationSummary[]> {
+  const response = await http.get<ConversationSummary[]>('/api/conversations', {
+    params: { tenantId }
+  });
+  return response.data;
+}
+
+export async function getConversation(id: string): Promise<Conversation> {
+  const response = await http.get<Conversation>(`/api/conversations/${id}`);
+  return response.data;
+}
+
+export async function deleteConversation(id: string): Promise<void> {
+  await http.delete(`/api/conversations/${id}`);
 }
 
 export async function getAgentRun(runId: string): Promise<AgentRun> {

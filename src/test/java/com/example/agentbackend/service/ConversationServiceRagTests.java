@@ -11,7 +11,11 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(properties = "agent.model.embedding.provider=stub")
+@SpringBootTest(properties = {
+        "agent.model.embedding.provider=stub",
+        "agent.model.chat.provider=stub",
+        "agent.store.conversation=in-memory"
+})
 class ConversationServiceRagTests {
 
     @Autowired
@@ -46,7 +50,8 @@ class ConversationServiceRagTests {
                 conversation.id(),
                 knowledgeBase.id(),
                 "refund payment method",
-                3
+                3,
+                null
         );
 
         assertThat(result.citations()).hasSize(1);
@@ -86,7 +91,8 @@ class ConversationServiceRagTests {
                 conversation.id(),
                 knowledgeBase.id(),
                 "What is the refund policy?",
-                3
+                3,
+                null
         );
 
         assertThat(result.citations()).isEmpty();

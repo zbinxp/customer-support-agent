@@ -13,7 +13,10 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "agent.model.chat.provider=stub",
+        "agent.store.conversation=in-memory"
+})
 class AgentMetricsServiceTests {
 
     @Autowired
@@ -28,7 +31,7 @@ class AgentMetricsServiceTests {
     @Test
     void recordsAgentRunMetrics() {
         var conversation = conversationService.createConversation("tenant-a", "user-1", "Metrics test", null);
-        conversationService.sendMessage(conversation.id(), "Hello metrics");
+        conversationService.sendMessage(conversation.id(), "Hello metrics", null);
 
         assertThat(meterRegistry.find("agent_run_total")
                 .tag("status", "COMPLETED")

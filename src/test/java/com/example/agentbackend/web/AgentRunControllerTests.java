@@ -26,7 +26,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "agent.model.chat.provider=stub",
+        "agent.store.conversation=in-memory"
+})
 @AutoConfigureMockMvc
 class AgentRunControllerTests {
 
@@ -91,7 +94,8 @@ class AgentRunControllerTests {
         var conversation = conversationService.createConversation("tenant-a", "user-1", "SSE test", null);
         SendMessageResult messageResult = conversationService.sendMessage(
                 conversation.id(),
-                "Hello from SSE test"
+                "Hello from SSE test",
+                null
         );
 
         String body = streamEvents(messageResult.agentRun().id());

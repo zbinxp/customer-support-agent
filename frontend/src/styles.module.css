@@ -1380,6 +1380,121 @@ code {
   line-height: 1.5;
 }
 
+/* ── Markdown rendered content in chat bubbles ── */
+
+.markdownContent {
+  line-height: 1.6;
+  font-size: 14px;
+}
+
+.markdownContent > :first-child {
+  margin-top: 0;
+}
+
+.markdownContent > :last-child {
+  margin-bottom: 0;
+}
+
+.markdownContent p {
+  margin: 0 0 8px;
+}
+
+.markdownContent p:last-child {
+  margin-bottom: 0;
+}
+
+.markdownContent h1,
+.markdownContent h2,
+.markdownContent h3,
+.markdownContent h4 {
+  margin: 12px 0 6px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.markdownContent h1 { font-size: 17px; }
+.markdownContent h2 { font-size: 15px; }
+.markdownContent h3 { font-size: 14px; }
+
+.markdownContent ul,
+.markdownContent ol {
+  margin: 4px 0 8px;
+  padding-left: 22px;
+}
+
+.markdownContent li {
+  margin-bottom: 2px;
+}
+
+.markdownContent code {
+  font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+  font-size: 13px;
+  background: #f1f5f9;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: #1e293b;
+}
+
+.markdownContent pre {
+  margin: 8px 0;
+  padding: 12px 14px;
+  background: #1e293b;
+  border-radius: 8px;
+  overflow-x: auto;
+}
+
+.markdownContent pre code {
+  background: none;
+  padding: 0;
+  color: #e2e8f0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.markdownContent table {
+  border-collapse: collapse;
+  margin: 8px 0;
+  width: 100%;
+  font-size: 13px;
+}
+
+.markdownContent th,
+.markdownContent td {
+  border: 1px solid #e2e8f0;
+  padding: 6px 10px;
+  text-align: left;
+}
+
+.markdownContent th {
+  background: #f8fafc;
+  font-weight: 700;
+}
+
+.markdownContent blockquote {
+  margin: 8px 0;
+  padding: 6px 12px;
+  border-left: 3px solid #2563eb;
+  color: #475569;
+  background: #f8fafc;
+  border-radius: 0 6px 6px 0;
+}
+
+.markdownContent a {
+  color: #2563eb;
+  text-decoration: underline;
+}
+
+.markdownContent hr {
+  margin: 12px 0;
+  border: none;
+  border-top: 1px solid #e2e8f0;
+}
+
+.markdownContent img {
+  max-width: 100%;
+  border-radius: 6px;
+}
+
 .metricsGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
@@ -2322,4 +2437,379 @@ code {
   .compactRow {
     grid-template-columns: 1fr;
   }
+}
+
+.citationToggle {
+  margin-top: 6px;
+}
+
+.citationToggle .compactButton {
+  font-size: 11px;
+  color: #2563eb;
+}
+
+.citationPanel {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 8px;
+  background: #f1f5f9;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+}
+
+.citationItem {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 4px 8px;
+  padding: 4px 0;
+  font-size: 12px;
+  align-items: center;
+}
+
+.citationItem + .citationItem {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 8px;
+}
+
+.citationDocId {
+  font-family: monospace;
+  font-size: 10px;
+  color: #64748b;
+  background: #e2e8f0;
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+.citationSection {
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.citationScore {
+  font-family: monospace;
+  font-size: 10px;
+  color: #475569;
+  background: #dbeafe;
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+.citationPreview {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 11px;
+  color: #475569;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.loadingHint {
+  font-size: 12px;
+  color: #64748b;
+  margin-left: 6px;
+}
+
+/* ── Console Layout ── */
+
+.consoleLayout {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.consoleTopbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.consoleTopbarTitle {
+  font-weight: 700;
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.consoleTopbarControls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.compactLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.compactInput {
+  width: 110px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid #cbd5e1;
+  font-size: 13px;
+  background: white;
+}
+
+.consoleBody {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 280px 1fr 280px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ── Conversation Sidebar ── */
+
+.conversationSidebar {
+  border-right: 1px solid #e2e8f0;
+  background: #fafbfc;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sidebarHeader {
+  padding: 12px 14px;
+  border-bottom: 1px solid #e2e8f0;
+  font-weight: 600;
+  font-size: 13px;
+  color: #475569;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.sidebarBadge {
+  font-size: 11px;
+  color: #64748b;
+  background: #e2e8f0;
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+.conversationList {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.conversationItem {
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  margin-bottom: 4px;
+  border: 1px solid transparent;
+}
+
+.conversationItem:hover {
+  background: #eef2f7;
+}
+
+.conversationItem.active {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.conversationItemTitle {
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conversationItemMeta {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 2px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.conversationItemPreview {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conversationDeleteBtn {
+  opacity: 0;
+  font-size: 16px;
+  color: #94a3b8;
+  cursor: pointer;
+  border: none;
+  background: none;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.conversationItem:hover .conversationDeleteBtn {
+  opacity: 1;
+}
+
+.conversationDeleteBtn:hover {
+  color: #ef4444;
+}
+
+.deleteConfirm {
+  font-size: 11px;
+  color: #ef4444;
+}
+
+/* ── Chat Area ── */
+
+.consoleChat {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: white;
+}
+
+.chatHeader {
+  padding: 12px 20px;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 13px;
+  color: #64748b;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.chatHeaderTitle {
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.headerBadges {
+  display: flex;
+  gap: 6px;
+}
+
+.badge {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+.badgeKb {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.badgeModel {
+  background: #f3e8ff;
+  color: #6b21a8;
+}
+
+.chatMessages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.chatInput {
+  padding: 12px 20px 16px;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #fafbfc;
+  flex-shrink: 0;
+}
+
+.chatTextarea {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  resize: vertical;
+  font-size: 14px;
+  min-height: 100px;
+  max-height: 200px;
+  line-height: 1.5;
+  font-family: inherit;
+}
+
+.chatTextarea:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.inputControls {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.inputSelect {
+  font-size: 13px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: white;
+  color: #18212f;
+  min-width: 150px;
+  max-width: 220px;
+}
+
+.inputSpacer {
+  flex: 1;
+}
+
+.sendButton {
+  padding: 8px 20px;
+  border-radius: 8px;
+  border: none;
+  background: #2563eb;
+  color: white;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.sendButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sendButton:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+/* ── Detail Panel ── */
+
+.consoleDetail {
+  border-left: 1px solid #e2e8f0;
+  background: #fafbfc;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
 }

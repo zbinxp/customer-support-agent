@@ -18,8 +18,8 @@ import com.example.agentbackend.rag.service.KnowledgeBaseService;
 import com.example.agentbackend.rag.service.KnowledgeSearchResponse;
 import com.example.agentbackend.rag.service.KnowledgeSearchResult;
 import com.example.agentbackend.rag.service.KnowledgeSearchTrace;
+import com.example.agentbackend.store.ConversationStore;
 import com.example.agentbackend.store.AgentRunStore;
-import com.example.agentbackend.store.InMemoryConversationStore;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -32,7 +32,7 @@ import java.util.UUID;
 @Service
 public class ConversationService {
 
-    private final InMemoryConversationStore conversationStore;
+    private final ConversationStore conversationStore;
     private final AgentRunStore agentRunStore;
     private final ModelClient modelClient;
     private final ModelClientFactory modelClientFactory;
@@ -41,7 +41,7 @@ public class ConversationService {
     private final KnowledgeBaseService knowledgeBaseService;
 
     public ConversationService(
-            InMemoryConversationStore conversationStore,
+            ConversationStore conversationStore,
             AgentRunStore agentRunStore,
             ModelClient modelClient,
             ModelClientFactory modelClientFactory,
@@ -81,9 +81,42 @@ public class ConversationService {
         return conversationStore.save(conversation);
     }
 
-    public SendMessageResult sendMessage(UUID conversationId, String content) {
+    public List<ConversationSummary> listByTenantId(String tenantId) {
+        return conversationStore.findByTenantId(tenantId);
+    }
+
+    public Conversation getConversation(UUID id) {
+        return conversationStore.findById(id)
+                .orElseThrow(() -> new ConversationNotFoundException(id));
+    }
+
+    public void deleteConversation(UUID id) {
+        conversationStore.findById(id)
+                .orElseThrow(() -> new ConversationNotFoundException(id));
+        conversationStore.deleteById(id);
+    }
+
+    public SendMessageResult sendMessage(UUID conversationId, String content, UUID modelProviderId) {
         Conversation conversation = conversationStore.findById(conversationId)
                 .orElseThrow(() -> new ConversationNotFoundException(conversationId));
+
+        // Auto-set title from first message
+        if ("新对话".equals(conversation.title()) && conversation.messages().isEmpty()) {
+            String newTitle = content.length() > 80 ? content.substring(0, 80) + "..." : content;
+            conversation = new Conversation(
+                    conversation.id(), conversation.tenantId(), conversation.userId(),
+                    newTitle, conversation.messages(),
+                    modelProviderId != null ? modelProviderId : conversation.modelProviderId(),
+                    conversation.createdAt(), conversation.updatedAt()
+            );
+        } else if (modelProviderId != null && !modelProviderId.equals(conversation.modelProviderId())) {
+            conversation = new Conversation(
+                    conversation.id(), conversation.tenantId(), conversation.userId(),
+                    conversation.title(), conversation.messages(),
+                    modelProviderId,
+                    conversation.createdAt(), conversation.updatedAt()
+            );
+        }
 
         Instant startedAt = Instant.now();
         Message userMessage = new Message(
@@ -173,9 +206,27 @@ public class ConversationService {
         return new SendMessageResult(updatedConversation, userMessage, assistantMessage, completedRun);
     }
 
-    public RagMessageResult sendRagMessage(UUID conversationId, UUID knowledgeBaseId, String query, int topK) {
+    public RagMessageResult sendRagMessage(UUID conversationId, UUID knowledgeBaseId, String query, int topK, UUID modelProviderId) {
         Conversation conversation = conversationStore.findById(conversationId)
                 .orElseThrow(() -> new ConversationNotFoundException(conversationId));
+
+        // Auto-set title from first message
+        if ("新对话".equals(conversation.title()) && conversation.messages().isEmpty()) {
+            String newTitle = query.length() > 80 ? query.substring(0, 80) + "..." : query;
+            conversation = new Conversation(
+                    conversation.id(), conversation.tenantId(), conversation.userId(),
+                    newTitle, conversation.messages(),
+                    modelProviderId != null ? modelProviderId : conversation.modelProviderId(),
+                    conversation.createdAt(), conversation.updatedAt()
+            );
+        } else if (modelProviderId != null && !modelProviderId.equals(conversation.modelProviderId())) {
+            conversation = new Conversation(
+                    conversation.id(), conversation.tenantId(), conversation.userId(),
+                    conversation.title(), conversation.messages(),
+                    modelProviderId,
+                    conversation.createdAt(), conversation.updatedAt()
+            );
+        }
 
         Instant startedAt = Instant.now();
         Message userMessage = new Message(

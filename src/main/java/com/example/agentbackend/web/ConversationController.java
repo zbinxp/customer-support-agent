@@ -5,8 +5,10 @@ import com.example.agentbackend.domain.Conversation;
 import com.example.agentbackend.domain.Message;
 import com.example.agentbackend.domain.ModelUsage;
 import com.example.agentbackend.rag.service.KnowledgeBaseNotFoundException;
+import com.example.agentbackend.domain.Conversation;
 import com.example.agentbackend.service.ConversationNotFoundException;
 import com.example.agentbackend.service.ConversationService;
+import com.example.agentbackend.service.ConversationSummary;
 import com.example.agentbackend.service.RagCitation;
 import com.example.agentbackend.service.RagMessageResult;
 import com.example.agentbackend.service.SendMessageResult;
@@ -14,11 +16,14 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -48,12 +53,28 @@ public class ConversationController {
         return CreateConversationResponse.from(conversation);
     }
 
+    @GetMapping
+    public List<ConversationSummary> listConversations(@RequestParam String tenantId) {
+        return conversationService.listByTenantId(tenantId);
+    }
+
+    @GetMapping("/{conversationId}")
+    public Conversation getConversation(@PathVariable UUID conversationId) {
+        return conversationService.getConversation(conversationId);
+    }
+
+    @DeleteMapping("/{conversationId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteConversation(@PathVariable UUID conversationId) {
+        conversationService.deleteConversation(conversationId);
+    }
+
     @PostMapping("/{conversationId}/messages")
     public SendMessageResponse sendMessage(
             @PathVariable UUID conversationId,
             @Valid @RequestBody SendMessageRequest request
     ) {
-        SendMessageResult result = conversationService.sendMessage(conversationId, request.content());
+        SendMessageResult result = conversationService.sendMessage(conversationId, request.content(), request.modelProviderId());
         return SendMessageResponse.from(result);
     }
 
@@ -66,7 +87,8 @@ public class ConversationController {
                 conversationId,
                 request.knowledgeBaseId(),
                 request.content(),
-                request.topK()
+                request.topK(),
+                request.modelProviderId()
         );
         return RagMessageResponse.from(result);
     }
@@ -116,14 +138,16 @@ public class ConversationController {
     }
 
     public record SendMessageRequest(
-            @NotBlank String content
+            @NotBlank String content,
+            UUID modelProviderId
     ) {
     }
 
     public record SendRagMessageRequest(
             @NotNull UUID knowledgeBaseId,
             @NotBlank String content,
-            Integer topK
+            Integer topK,
+            UUID modelProviderId
     ) {
         public SendRagMessageRequest {
             topK = topK == null ? 5 : topK;

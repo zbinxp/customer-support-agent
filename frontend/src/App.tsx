@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { NavLink, Route, Routes } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import {
   Activity,
   AlertTriangle,
@@ -30,17 +32,20 @@ import {
   approveAgentRun,
   createKnowledgeBase,
   createConversation,
+  deleteConversation,
   deleteDocumentChunk,
   deleteDocumentIngestion,
   deleteKnowledgeBase,
   deleteKnowledgeDocument,
   executeTool,
   getAgentRun,
+  getConversation,
   getHealth,
   getModelProviders,
   listDocumentChunks,
   listDocumentIngestions,
   listAuditLogs,
+  listConversations,
   listKnowledgeBases,
   listKnowledgeDocuments,
   listRecentAgentRuns,
@@ -48,23 +53,30 @@ import {
   listTools,
   requestToolApproval,
   sendMessage,
+  sendRagMessage,
   uploadKnowledgeDocument,
   reuploadKnowledgeDocument
 } from './api';
 import EvalPage from './eval/EvalPage';
 import ModelProvidersPage from './models/ModelProvidersPage';
 import { useRunEvents } from './useRunEvents';
+import ConversationHistory from './ConversationHistory';
 import type {
   AgentRun,
   AgentRunSummary,
   AuditLog,
+  Conversation as ConversationType,
+  ConversationSummary,
   DocumentChunk,
   DocumentIngestion,
   KnowledgeBase,
   KnowledgeDocument,
   KnowledgeSearchResponse,
   Message,
+  RagCitation,
+  RagMessageResponse,
   RunEvent,
+  SendMessageResponse,
   ToolDefinition,
   ToolExecutionResult
 } from './types';
@@ -371,38 +383,93 @@ function ConsolePage() {
   const [activeDetailTab, setActiveDetailTab] = useState<'run' | 'timeline'>('run');
   const [tenantId, setTenantId] = useState(defaultTenantId);
   const [userId, setUserId] = useState(defaultUserId);
-  const [title, setTitle] = useState('Frontend demo session');
-  const [conversationId, setConversationId] = useState<string>();
-  const [message, setMessage] = useState('Hello, please explain this agent backend in one paragraph.');
+  const [message, setMessage] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [activeRunId, setActiveRunId] = useState<string>();
   const [modelProviderId, setModelProviderId] = useState('');
+  const [selectedKnowledgeBaseId, setSelectedKnowledgeBaseId] = useState('');
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [currentConversation, setCurrentConversation] = useState<ConversationType | null>(null);
 
   const providersQuery = useQuery({
     queryKey: ['model-providers', tenantId],
     queryFn: () => getModelProviders(tenantId ?? 'default-tenant'),
   });
 
+  const knowledgeBasesQuery = useQuery({
+    queryKey: ['console-knowledge-bases', tenantId],
+    queryFn: () => listKnowledgeBases(tenantId),
+  });
+
+  const conversationsQuery = useQuery({
+    queryKey: ['conversations', tenantId],
+    queryFn: () => listConversations(tenantId),
+  });
+
+  const conversationQuery = useQuery({
+    queryKey: ['conversation', activeConversationId],
+    queryFn: () => getConversation(activeConversationId!),
+    enabled: Boolean(activeConversationId),
+  });
+
+  // Sync conversation data when full conversation loads
+  useEffect(() => {
+    if (conversationQuery.data) {
+      setCurrentConversation(conversationQuery.data);
+      setMessages(conversationQuery.data.messages);
+    }
+  }, [conversationQuery.data]);
+
+  // Auto-select first conversation on load
+  useEffect(() => {
+    if (conversationsQuery.data && conversationsQuery.data.length > 0 && !activeConversationId) {
+      setActiveConversationId(conversationsQuery.data[0].id);
+    }
+  }, [conversationsQuery.data, activeConversationId]);
+
   const createConversationMutation = useMutation({
-    mutationFn: () => createConversation({ tenantId, userId, title, modelProviderId: modelProviderId || undefined }),
+    mutationFn: () => createConversation({ tenantId, userId, title: '新对话', modelProviderId: modelProviderId || undefined }),
     onSuccess: (conversation) => {
-      setConversationId(conversation.id);
+      setActiveConversationId(conversation.id);
+      setCurrentConversation(null);
       setMessages([]);
       setActiveRunId(undefined);
+      conversationsQuery.refetch();
     }
   });
 
   const sendMessageMutation = useMutation({
     mutationFn: () => {
-      if (!conversationId) {
+      if (!activeConversationId) {
         throw new Error('Create a conversation first.');
       }
-      return sendMessage(conversationId, message);
+      return selectedKnowledgeBaseId
+        ? sendRagMessage(activeConversationId, selectedKnowledgeBaseId, message, 5, modelProviderId || undefined)
+        : sendMessage(activeConversationId, message, modelProviderId || undefined);
     },
-    onSuccess: (response) => {
+    onSuccess: (response: SendMessageResponse | RagMessageResponse) => {
       setMessages((current) => [...current, response.userMessage, response.assistantMessage]);
       setActiveRunId(response.agentRun.id);
       setActiveDetailTab('run');
+      setMessage('');
+      conversationsQuery.refetch();
+      // Refetch full conversation to get updated title
+      if (activeConversationId) conversationQuery.refetch();
+    }
+  });
+
+  const deleteConversationMutation = useMutation({
+    mutationFn: (id: string) => deleteConversation(id),
+    onSuccess: () => {
+      conversationsQuery.refetch();
+      const remaining = (conversationsQuery.data ?? []).filter(c => c.id !== activeConversationId);
+      if (remaining.length > 0) {
+        setActiveConversationId(remaining[0].id);
+      } else {
+        setActiveConversationId(null);
+        setCurrentConversation(null);
+        setMessages([]);
+      }
     }
   });
 
@@ -410,124 +477,185 @@ function ConsolePage() {
     queryKey: ['agent-run', activeRunId],
     queryFn: () => getAgentRun(activeRunId!),
     enabled: Boolean(activeRunId),
-    refetchInterval: activeRunId ? 5_000 : false
+    refetchInterval: (query) => {
+      if (!activeRunId) return false;
+      const data = query.state.data;
+      if (data && (data.status === 'COMPLETED' || data.status === 'FAILED' || data.status === 'CANCELED')) {
+        return false;
+      }
+      return 5_000;
+    }
   });
 
   const activeRun = runQuery.data;
   const { events, connectionState } = useRunEvents(activeRunId);
   const displayedEvents = events.length > 0 ? events : activeRun?.events ?? [];
-  const canSend = Boolean(conversationId) && message.trim().length > 0 && !sendMessageMutation.isPending;
+  const canSend = Boolean(activeConversationId) && message.trim().length > 0 && !sendMessageMutation.isPending;
+
+  const activeConvSummary = (conversationsQuery.data ?? []).find(c => c.id === activeConversationId);
+  const selectedProvider = (providersQuery.data ?? []).find(p => p.id === (currentConversation?.modelProviderId ?? ''));
+  const selectedKb = (knowledgeBasesQuery.data ?? []).find(kb => kb.id === selectedKnowledgeBaseId);
 
   return (
-    <div className="workspace">
-      <section className="conversationPanel">
-        <div className="panelHeader">
-          <div>
-            <h2>Conversation</h2>
-            <p>Create a session and send a real message to the backend.</p>
-          </div>
-          <MessageSquare size={20} />
-        </div>
-
-        <div className="formGrid">
-          <label>
+    <div className={styles.consoleLayout}>
+      {/* Top bar */}
+      <div className={styles.consoleTopbar}>
+        <span className={styles.consoleTopbarTitle}>Agent Demo Console</span>
+        <div className={styles.consoleTopbarControls}>
+          <label className={styles.compactLabel}>
             Tenant
-            <input value={tenantId} onChange={(event) => setTenantId(event.target.value)} />
+            <input
+              className={styles.compactInput}
+              value={tenantId}
+              onChange={(e) => { setTenantId(e.target.value); setActiveConversationId(null); }}
+            />
           </label>
-          <label>
+          <label className={styles.compactLabel}>
             User
-            <input value={userId} onChange={(event) => setUserId(event.target.value)} />
+            <input className={styles.compactInput} value={userId} onChange={(e) => setUserId(e.target.value)} />
           </label>
+          <button
+            className="primaryButton"
+            onClick={() => createConversationMutation.mutate()}
+            disabled={createConversationMutation.isPending}
+          >
+            ＋ 新建对话
+          </button>
         </div>
-        <label>
-          Model
-          <select value={modelProviderId} onChange={e => setModelProviderId(e.target.value)}>
-            <option value="">Default (system config)</option>
-            {(providersQuery.data ?? []).map(p => (
-              <option key={p.id} value={p.id}>{p.name} ({p.modelName}){p.isDefault ? ' · Default' : ''}</option>
-            ))}
-          </select>
-        </label>
-        <label className="stackedLabel">
-          Title
-          <input value={title} onChange={(event) => setTitle(event.target.value)} />
-        </label>
+      </div>
 
-        <button
-          className="primaryButton"
-          onClick={() => createConversationMutation.mutate()}
-          disabled={createConversationMutation.isPending}
-        >
-          <Play size={17} />
-          {conversationId ? 'New Conversation' : 'Create Conversation'}
-        </button>
+      {/* Main area */}
+      <div className={styles.consoleBody}>
+        {/* Left sidebar */}
+        <ConversationHistory
+          conversations={conversationsQuery.data ?? []}
+          activeId={activeConversationId}
+          loading={conversationsQuery.isLoading}
+          onSelect={(id) => setActiveConversationId(id)}
+          onDelete={(id) => deleteConversationMutation.mutate(id)}
+        />
 
-        <div className="conversationId">
-          <span>conversationId</span>
-          <code>{conversationId ?? 'not created'}</code>
-        </div>
-
-        <label className="stackedLabel messageComposer">
-          Message
-          <textarea value={message} onChange={(event) => setMessage(event.target.value)} rows={5} />
-        </label>
-
-        <button className="primaryButton" onClick={() => sendMessageMutation.mutate()} disabled={!canSend}>
-          <Send size={17} />
-          Send Message
-        </button>
-
-        <ErrorBlock error={createConversationMutation.error ?? sendMessageMutation.error} />
-
-        <div className="messageList">
-          {messages.length === 0 ? (
-            <div className="emptyState">No messages yet.</div>
+        {/* Right chat area */}
+        <div className={styles.consoleChat}>
+          {!activeConversationId ? (
+            <div className="emptyState" style={{ flex: 1, display: 'grid', placeItems: 'center' }}>
+              请创建新会话或从左侧选择历史会话
+            </div>
           ) : (
-            messages.map((item) => <ChatBubble key={item.id} message={item} />)
+            <>
+              <div className={styles.chatHeader}>
+                <span className={styles.chatHeaderTitle}>
+                  {activeConvSummary?.title || '新对话'} · {messages.length} 条消息
+                </span>
+                <div className={styles.headerBadges}>
+                  {selectedKb && <span className={`${styles.badge} ${styles.badgeKb}`}>📚 {selectedKb.name}</span>}
+                  {selectedProvider && <span className={`${styles.badge} ${styles.badgeModel}`}>🤖 {selectedProvider.name}</span>}
+                </div>
+              </div>
+
+              <div className={styles.chatMessages}>
+                {messages.length === 0 ? (
+                  <div className="emptyState">发送第一条消息开始对话</div>
+                ) : (
+                  messages.map((item) => (
+                    <ChatBubble key={item.id} message={item} />
+                  ))
+                )}
+              </div>
+
+              <ErrorBlock error={sendMessageMutation.error} />
+
+              <div className={styles.chatInput}>
+                <textarea
+                  className={styles.chatTextarea}
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  placeholder="输入消息...（Enter 发送，Shift+Enter 换行）"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      if (canSend) sendMessageMutation.mutate();
+                    }
+                  }}
+                />
+                <div className={styles.inputControls}>
+                  <select
+                    className={styles.inputSelect}
+                    value={selectedKnowledgeBaseId}
+                    onChange={(e) => setSelectedKnowledgeBaseId(e.target.value)}
+                  >
+                    <option value="">📖 无 KB（普通对话）</option>
+                    {(knowledgeBasesQuery.data ?? []).map(kb => (
+                      <option key={kb.id} value={kb.id}>📚 {kb.name}</option>
+                    ))}
+                  </select>
+                  <select
+                    className={styles.inputSelect}
+                    value={modelProviderId}
+                    onChange={(e) => setModelProviderId(e.target.value)}
+                  >
+                    <option value="">🤖 Default（系统配置）</option>
+                    {(providersQuery.data ?? []).map(p => (
+                      <option key={p.id} value={p.id}>{p.name} ({p.modelName})</option>
+                    ))}
+                  </select>
+                  <div className={styles.inputSpacer} />
+                  <button
+                    className={styles.sendButton}
+                    onClick={() => sendMessageMutation.mutate()}
+                    disabled={!canSend}
+                  >
+                    <Send size={16} />
+                    发送
+                  </button>
+                </div>
+              </div>
+            </>
           )}
         </div>
-      </section>
 
-      <section className="detailPanel">
-        <div className="detailTabs" role="tablist" aria-label="Run details">
-          <button
-            className={`tabButton ${activeDetailTab === 'run' ? 'active' : ''}`}
-            onClick={() => setActiveDetailTab('run')}
-            role="tab"
-            aria-selected={activeDetailTab === 'run'}
-          >
-            <Activity size={16} />
-            AgentRun
-          </button>
-          <button
-            className={`tabButton ${activeDetailTab === 'timeline' ? 'active' : ''}`}
-            onClick={() => setActiveDetailTab('timeline')}
-            role="tab"
-            aria-selected={activeDetailTab === 'timeline'}
-          >
-            <Clock3 size={16} />
-            SSE Timeline
-          </button>
-        </div>
-
-        {activeDetailTab === 'run' ? (
-          <div className="runPanel">
-            <RunSummary run={activeRun} loading={runQuery.isLoading || sendMessageMutation.isPending} />
-            <ToolSummary run={activeRun} />
+        {/* Detail panel (run / timeline) */}
+        <section className={styles.consoleDetail}>
+          <div className="detailTabs" role="tablist" aria-label="Run details">
+            <button
+              className={`tabButton ${activeDetailTab === 'run' ? 'active' : ''}`}
+              onClick={() => setActiveDetailTab('run')}
+              role="tab"
+              aria-selected={activeDetailTab === 'run'}
+            >
+              <Activity size={16} />
+              AgentRun
+            </button>
+            <button
+              className={`tabButton ${activeDetailTab === 'timeline' ? 'active' : ''}`}
+              onClick={() => setActiveDetailTab('timeline')}
+              role="tab"
+              aria-selected={activeDetailTab === 'timeline'}
+            >
+              <Clock3 size={16} />
+              SSE Timeline
+            </button>
           </div>
-        ) : (
-          <section className="timelinePanel">
-            <div className="panelHeader">
-              <div>
-                <h2>SSE Timeline</h2>
-                <p>Replay from /api/agent-runs/{'{runId}'}/events.</p>
-              </div>
-              <div className={`connectionState ${connectionState}`}>{connectionState}</div>
+
+          {activeDetailTab === 'run' ? (
+            <div className="runPanel">
+              <RunSummary run={activeRun} loading={runQuery.isLoading || sendMessageMutation.isPending} />
+              <ToolSummary run={activeRun} />
             </div>
-            <EventTimeline events={displayedEvents} />
-          </section>
-        )}
-      </section>
+          ) : (
+            <section className="timelinePanel">
+              <div className="panelHeader">
+                <div>
+                  <h2>SSE Timeline</h2>
+                  <p>Replay from /api/agent-runs/{'{runId}'}/events.</p>
+                </div>
+                <div className={`connectionState ${connectionState}`}>{connectionState}</div>
+              </div>
+              <EventTimeline events={displayedEvents} />
+            </section>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
@@ -1876,12 +2004,55 @@ function EventTimeline({ events }: { events: RunEvent[] }) {
   );
 }
 
-function ChatBubble({ message }: { message: Message }) {
+function ChatBubble({ message, citations: propCitations }: { message: Message; citations?: RagCitation[] }) {
+  const [showCitations, setShowCitations] = useState(false);
   const isUser = message.role === 'USER';
+
+  // Extract citations from message metadata (survives page refresh via API)
+  const citations = useMemo<RagCitation[]>(() => {
+    if (propCitations) return propCitations;
+    const raw = message.metadata?.citations;
+    if (Array.isArray(raw) && raw.length > 0) {
+      return raw.map((c: Record<string, unknown>) => ({
+        documentId: String(c.documentId ?? ''),
+        chunkIndex: Number(c.chunkIndex ?? 0),
+        sectionTitle: c.sectionTitle ? String(c.sectionTitle) : null,
+        score: Number(c.score ?? 0),
+        contentPreview: String(c.contentPreview ?? ''),
+      }));
+    }
+    return [];
+  }, [propCitations, message.metadata]);
+
   return (
     <div className={`chatBubble ${isUser ? 'user' : 'assistant'}`}>
       <span>{isUser ? 'User' : 'Assistant'}</span>
-      <p>{message.content}</p>
+      {isUser ? (
+        <p>{message.content}</p>
+      ) : (
+        <div className="markdownContent">
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
+        </div>
+      )}
+      {!isUser && citations.length > 0 && (
+        <div className="citationToggle">
+          <button className="compactButton" onClick={() => setShowCitations(!showCitations)}>
+            {showCitations ? 'Hide' : 'Show'} citations ({citations.length})
+          </button>
+          {showCitations && (
+            <div className="citationPanel">
+              {citations.map((citation, index) => (
+                <div className="citationItem" key={`${citation.documentId}-${citation.chunkIndex}-${index}`}>
+                  <span className="citationDocId">{shortId(citation.documentId)}</span>
+                  <span className="citationSection">{citation.sectionTitle || 'Untitled'}</span>
+                  <span className="citationScore">{citation.score.toFixed(3)}</span>
+                  <p className="citationPreview">{citation.contentPreview}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

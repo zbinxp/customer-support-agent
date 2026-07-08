@@ -9,7 +9,10 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(properties = "agent.model.embedding.provider=stub")
+@SpringBootTest(properties = {
+        "agent.model.embedding.provider=stub",
+        "agent.model.chat.provider=stub"
+})
 class QueryRewriteServiceTests {
 
     @Autowired

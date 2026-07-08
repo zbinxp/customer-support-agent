@@ -298,11 +298,49 @@ export type CreateConversationResponse = {
   createdAt: string;
 };
 
+export type ConversationSummary = {
+  id: string;
+  tenantId: string;
+  userId: string;
+  title: string;
+  messageCount: number;
+  lastPreview: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type Conversation = {
+  id: string;
+  tenantId: string;
+  userId: string;
+  title: string;
+  messages: Message[];
+  modelProviderId: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type SendMessageResponse = {
   conversationId: string;
   userMessage: Message;
   assistantMessage: Message;
   agentRun: AgentRunSummary;
+};
+
+export type RagCitation = {
+  documentId: string;
+  chunkIndex: number;
+  sectionTitle: string | null;
+  score: number;
+  contentPreview: string;
+};
+
+export type RagMessageResponse = {
+  conversationId: string;
+  userMessage: Message;
+  assistantMessage: Message;
+  agentRun: AgentRunSummary;
+  citations: RagCitation[];
 };
 
 // ─── Model Provider types ────────────────────────────────────────────────

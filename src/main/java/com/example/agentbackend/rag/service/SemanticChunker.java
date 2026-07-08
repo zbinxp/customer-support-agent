@@ -42,7 +42,7 @@ public class SemanticChunker {
             List<DocumentChunker.ChunkDraft> sectionChunks = chunkSection(section.title(), section.content());
             allChunks.addAll(sectionChunks);
         }
-        return allChunks;
+        return mergeSmallChunks(allChunks);
     }
 
     // Package-visible for testing
@@ -80,7 +80,8 @@ public class SemanticChunker {
                             sectionTitle != null ? sectionTitle : "(untitled)", second.getMessage());
                     DocumentChunker fallbackChunker = new DocumentChunker();
                     drafts = fallbackChunker.chunk(sectionContent,
-                            config.getMaxChunkSize(), Math.max(1, config.getMaxChunkSize() / 6));
+                            charsForTokenBudget(config.getMaxChunkSize()),
+                            Math.max(1, charsForTokenBudget(config.getMaxChunkSize() / 6)));
                     return mergeSmallChunks(drafts);
                 }
             }
@@ -126,7 +127,7 @@ public class SemanticChunker {
             if (part.isBlank()) continue;
             if (isTable(part)) {
                 segments.add(new Segment(part, true));
-            } else if (part.length() > maxChunkSize) {
+            } else if (estimateTokens(part) > maxChunkSize) {
                 for (String sentence : splitSentences(part)) {
                     sentence = sentence.trim();
                     if (!sentence.isBlank()) {
@@ -201,15 +202,14 @@ public class SemanticChunker {
     ) {
         List<DocumentChunker.ChunkDraft> chunks = new ArrayList<>();
         StringBuilder currentChunk = new StringBuilder();
-        int minSize = config.getMinChunkSize();
-        int maxSize = config.getMaxChunkSize();
+        int minTokens = config.getMinChunkSize();
+        int maxTokens = config.getMaxChunkSize();
         double threshold = config.getSimilarityThreshold();
 
         for (int i = 0; i < segments.size(); i++) {
             String segText = segments.get(i).text();
-            int currentLen = currentChunk.length();
-            int nextLen = segText.length();
-            int gap = currentChunk.isEmpty() ? 0 : 2; // "\n\n" separator
+            int currentTokens = estimateTokens(currentChunk.toString());
+            int mergedTokens = estimateTokens(mergedText(currentChunk.toString(), segText));
 
             if (currentChunk.isEmpty()) {
                 currentChunk.append(segText);
@@ -217,15 +217,15 @@ public class SemanticChunker {
             }
 
             // Rule 1: Hard cap — adding this segment would exceed max, so emit current chunk first
-            if (currentLen + gap + nextLen > maxSize) {
+            if (mergedTokens > maxTokens) {
                 chunks.add(new DocumentChunker.ChunkDraft(sectionTitle, currentChunk.toString().trim(), estimateTokens(currentChunk.toString())));
                 currentChunk = new StringBuilder(segText);
                 continue;
             }
 
             // Rule 2: Minimum merge — current chunk too small, merge if it fits within maxSize
-            if (currentLen < minSize) {
-                if (currentLen + gap + nextLen <= maxSize) {
+            if (currentTokens < minTokens) {
+                if (mergedTokens <= maxTokens) {
                     currentChunk.append("\n\n").append(segText);
                 } else {
                     chunks.add(new DocumentChunker.ChunkDraft(sectionTitle, currentChunk.toString().trim(), estimateTokens(currentChunk.toString())));
@@ -302,8 +302,8 @@ public class SemanticChunker {
     }
 
     /**
-     * Post-processing: merge adjacent chunks where either is below minChunkSize,
-     * as long as the merged result stays within maxChunkSize. Catches edge cases
+     * Post-processing: merge adjacent chunks where either is below minChunkSize tokens,
+     * as long as the merged result stays within maxChunkSize tokens. Catches edge cases
      * (trailing orphans, fixed-fallback splits) that the forward rules can't see.
      * A single orphan that can't fit next to either neighbor may still survive.
      */
@@ -317,20 +317,32 @@ public class SemanticChunker {
             DocumentChunker.ChunkDraft current = drafts.get(i);
             DocumentChunker.ChunkDraft previous = result.get(result.size() - 1);
 
-            int currentLen = current.content().length();
-            int previousLen = previous.content().length();
+            int currentTokens = current.tokenCount();
+            int previousTokens = previous.tokenCount();
+            String merged = previous.content() + "\n\n" + current.content();
+            int mergedTokens = estimateTokens(merged);
 
             // If either chunk is below minSize and merging won't exceed maxSize, merge
-            boolean eitherTooSmall = currentLen < config.getMinChunkSize() || previousLen < config.getMinChunkSize();
-            if (eitherTooSmall && (previousLen + 2 + currentLen) <= config.getMaxChunkSize()) {
-                String merged = previous.content() + "\n\n" + current.content();
+            boolean eitherTooSmall = currentTokens < config.getMinChunkSize() || previousTokens < config.getMinChunkSize();
+            if (eitherTooSmall && mergedTokens <= config.getMaxChunkSize()) {
                 result.remove(result.size() - 1);
-                result.add(new DocumentChunker.ChunkDraft(previous.sectionTitle(), merged, estimateTokens(merged)));
+                result.add(new DocumentChunker.ChunkDraft(previous.sectionTitle(), merged, mergedTokens));
             } else {
                 result.add(current);
             }
         }
         return result;
+    }
+
+    private static String mergedText(String current, String next) {
+        if (current == null || current.isBlank()) {
+            return next;
+        }
+        return current + "\n\n" + next;
+    }
+
+    private static int charsForTokenBudget(int tokenBudget) {
+        return Math.max(1, tokenBudget * 4);
     }
 
     // ===== Internal records =====
